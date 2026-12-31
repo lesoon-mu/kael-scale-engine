@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#0b0907" />
+<title>아르델 대륙 외전: 카엘 델의 저울 — WebGL2 광원·VFX 엔진 전환판</title>
+<link rel="manifest" href="manifest.json" />
+<link rel="stylesheet" href="assets/fonts/fonts.css" />
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+<div id="stageWrap">
+  <canvas id="gameCanvas" width="1280" height="720"></canvas>
+  <canvas id="hudCanvas" width="1280" height="720"></canvas>
+
+  <!-- Single Top-Left Menu Button -->
+  <button id="btnHudMenu" type="button" aria-label="메뉴 열기">메뉴</button>
+
+  <!-- Training-Only Quick Tools (Hidden in Story Mode) -->
+  <div class="hud-top-right">
+    <div id="trainTools">
+      <button class="mini-hud-btn on" id="btnTrainNoCd" type="button">쿨타임 0: ON</button>
+      <button class="mini-hud-btn" id="btnTrainMaxAwake" type="button">각성 100%</button>
+      <button class="mini-hud-btn" id="btnTrainSpawn" type="button">적·화약통 리셋</button>
+      <button class="mini-hud-btn" id="btnTrainVfxPal" type="button">검기: 아르벤 적흑</button>
+      <button class="mini-hud-btn on" id="btnTrainGfxQ" type="button">광원: 상</button>
+      <button class="mini-hud-btn" id="btnTrainBox" type="button">판정선: OFF</button>
+    </div>
+  </div>
+
+  <!-- Touch Virtual Pad -->
+  <div id="touchLayer">
+    <div class="tpad-left" id="tpadStickZone">
+      <div class="tpad-stick-base"><div class="tpad-stick-knob" id="tpadKnob"></div></div>
+    </div>
+    <div class="tpad-right">
+      <button class="tpad-btn skl" data-tact="guard">L1<br>패링</button>
+      <button class="tpad-btn skl" id="tpadSlot2" data-tact="skillR1">R1<br>질풍</button>
+      <button class="tpad-btn skl" id="tpadSlot3" data-tact="skillR2">R2<br>긁기</button>
+      <button class="tpad-btn skl" id="tpadSlot1" data-tact="skillY">L2<br>단두</button>
+      <button class="tpad-btn ult" data-tact="awakening">SEL<br>각성</button>
+      <button class="tpad-btn atk" data-tact="heavy">Y<br>기폭</button>
+      <button class="tpad-btn atk" data-tact="attack">X<br>균열</button>
+      <button class="tpad-btn skl" id="tpadSlot0" data-tact="skillA">A<br>교차</button>
+      <button class="tpad-btn" data-tact="dodge" style="grid-column:4;">B<br>회피</button>
+    </div>
+  </div>
+
+  <!-- Title Overlay -->
+  <div class="overlay open" id="titleOverlay">
+    <div class="title-card">
+      <div class="title-portrait"><img id="imgTitleKael" src="assets/portraits/kael.webp" alt="카엘 델" /></div>
+      <div>
+        <div class="title-kicker">ARDEL CHRONICLE · PIXIJS V8 WEBGL2 VERTICAL SLICE · NO-BUILD EDITION</div>
+        <h1 class="title-h1">카엘 델의 저울</h1>
+        <p class="title-sub">
+          <b>WebGL2 실시간 다중 점광원 · 젖은 석판 수면 반사 · 공기 압력 충격파 굴절 · A+C 극화 먹선 플립북 탑재</b><br/>
+          비 오는 아르벤의 밤 — 97년 전 봉인 기록 사본을 둘러싼 회색 용병 카엘 델의 검술 액션 수직 슬라이스입니다.
+        </p>
+        <div class="ctrl-pill-grid" id="titleCtrlGrid"></div>
+        <div class="btn-row">
+          <button class="gbtn pri sel" id="btnStartGame" type="button">Stage 1 ZONE 1 시작</button>
+          <button class="gbtn cyan" id="btnStartTraining" type="button">콤보·광원 연습장</button>
+          <button class="gbtn" id="btnTitleSkill" type="button">스킬트리 · 4슬롯</button>
+          <button class="gbtn" id="btnTitleKeybind" type="button">키 / 패드 설정</button>
+          <button class="gbtn" id="btnTitleGfxQ" type="button">광원 품질: 상</button>
+          <button class="gbtn" id="btnTitleVfxPal" type="button">검기 톤: 아르벤 적흑</button>
+          <button class="gbtn" id="btnTitleAspect" type="button">화면비: 자동 Hor+</button>
+          <button class="gbtn" id="btnTitleSwapAB" type="button">배열: Xbox</button>
+          <button class="gbtn" id="btnTitleTouch" type="button">터치 패드: 자동</button>
+          <button class="gbtn" id="btnTitleFull" type="button">전체화면</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pause Modal -->
+  <div class="overlay" id="pauseOverlay">
+    <div class="pause-box">
+      <div class="title-kicker">PAUSED · CONTROLS · LIGHTING &amp; VFX SETTINGS</div>
+      <h2 class="modal-h2">일시정지</h2>
+      <table class="pause-table">
+        <tbody id="pauseCtrlTbody"></tbody>
+      </table>
+      <div class="btn-row" style="justify-content:center;">
+        <button class="gbtn pri sel" id="btnResume" type="button">계속하기</button>
+        <button class="gbtn cyan" id="btnPauseSkill" type="button">스킬트리 · 장착</button>
+        <button class="gbtn" id="btnPauseKeybind" type="button">키 / 패드 설정</button>
+        <button class="gbtn" id="btnPauseGfxQ" type="button">광원 품질: 상</button>
+        <button class="gbtn" id="btnPauseVfxPal" type="button">검기 톤: 아르벤 적흑</button>
+        <button class="gbtn" id="btnPauseAspect" type="button">화면비: 자동 Hor+</button>
+        <button class="gbtn" id="btnPauseZoom" type="button">줌: 100%</button>
+        <button class="gbtn" id="btnPauseSwapAB" type="button">배열: Xbox</button>
+        <button class="gbtn" id="btnPauseSfx" type="button">효과음: ON</button>
+        <button class="gbtn" id="btnPauseBgm" type="button">전투 BGM·빗소리: ON</button>
+        <button class="gbtn" id="btnPauseVib" type="button">진동: ON</button>
+        <button class="gbtn" id="btnPauseBox" type="button">판정선: OFF</button>
+        <button class="gbtn" id="btnPauseTouch" type="button">터치 패드: 자동</button>
+        <button class="gbtn" id="btnPauseFull" type="button">전체화면</button>
+        <button class="gbtn cyan" id="btnPauseTrain" type="button">연습장 이동</button>
+        <button class="gbtn" id="btnPauseRestart" type="button">ZONE 1 재시작</button>
+        <button class="gbtn" id="btnPauseTitle" type="button">타이틀로</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Skill Tree & 4-Slot Equip Overlay -->
+  <div class="overlay" id="skillTreeOverlay">
+    <div class="st-box">
+      <div class="st-hd">
+        <div>
+          <div class="title-kicker">KAEL DEL DUAL SKILL TREE · SWIFT (1H) vs BREAKER (2H)</div>
+          <h2 class="modal-h2-sm">카엘 델 이원화 검술 트리 · 신속(한손) / 파쇄(양손)</h2>
+        </div>
+        <div class="btn-row">
+          <span id="stSpBadge" class="sp-pill">SP: 3</span>
+          <button class="gbtn cyan" id="btnStFreeUnlock" type="button">전체 해금</button>
+          <button class="gbtn" id="btnStReset" type="button">기본 편성</button>
+          <button class="gbtn close-red" id="btnStClose" type="button">닫기</button>
+        </div>
+      </div>
+      <div class="st-body">
+        <div class="st-guide" id="stGuideText">
+          4슬롯 [S/Q/W/E] 전부 자유 편성 · 한손(균열 축적 5종)과 양손(균열 기폭 5종) 및 각 스킬 A/B 특성을 자유 조합하세요. [X] 한손 균열 / [D] 양손 기폭·파생 / [Space] 가드·패링 / [R] 각성.
+        </div>
+        <div class="st-slots-bar" id="stSlotsBar"></div>
+        <div class="st-inspector" id="stInspector"></div>
+        <div id="stMainList"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Custom Keyboard & Gamepad Keybind Overlay -->
+  <div class="overlay" id="keybindOverlay">
+    <div class="kb-box">
+      <div class="kb-hd">
+        <div>
+          <div class="title-kicker">CUSTOM CONTROLS · PC DNF-STYLE &amp; ANTI-DUMMY MULTI-GAMEPAD</div>
+          <h2 class="modal-h2-sm">조작키 · 게임패드 할당 설정</h2>
+        </div>
+        <div class="btn-row">
+          <button class="gbtn" id="btnKbMoveMode" type="button">이동: 방향키 전용</button>
+          <button class="gbtn close-red" id="btnKbClose" type="button">저장 후 닫기</button>
+        </div>
+      </div>
+      <div class="kb-body">
+        <div class="btn-row" style="margin-bottom:8px;">
+          <button class="gbtn cyan" id="btnKbPresetDefault" type="button">기본 (방향키 · X약공/D강공 · A회피 · S/Q/W/E 4스킬 · SPC가드 · R각성)</button>
+          <button class="gbtn" id="btnKbPresetArcade" type="button">양손 클래식 (WASD + J/K/U/L)</button>
+          <button class="gbtn" id="btnPadPresetXbox" type="button">패드: Xbox</button>
+          <button class="gbtn" id="btnPadPresetNintendo" type="button">패드: Nintendo</button>
+        </div>
+        <div class="kb-note">원하는 액션의 키보드 또는 패드 버튼을 누른 뒤 새 키/버튼을 입력하세요. (ESC = 취소 / 창 닫기)</div>
+        <div id="kbPadStatus" class="kb-pad-diag">감지된 패드 없음 (물리 버튼을 누르면 자동 인식 · 안드로이드 지문센서 더미 슬롯 자동 제외)</div>
+        <div class="kb-grid" id="kbGrid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Visual-Novel Dual-Bust Cutscene Overlay -->
+  <div class="overlay" id="dialogueOverlay">
+    <div class="dlg-top">
+      <div class="dlg-scene" id="dlgScene">아르벤 뒷골목 객잔 2층 · 찬 가을비 내리는 밤</div>
+      <div class="dlg-top-right">
+        <span class="dlg-counter" id="dlgCounter">SCENE 1 / 6</span>
+        <button class="gbtn dlg-skip-btn" id="btnDialogueSkip" type="button">스킵 (STR/ESC 0.5초)</button>
+      </div>
+    </div>
+    <div class="dlg-stage" id="dlgStage">
+      <div class="dlg-bust left" id="dlgBustLeft"><img id="dlgImgLeft" src="assets/portraits/kael_cutin.webp" alt="카엘 델" /></div>
+      <div class="dlg-bust right" id="dlgBustRight"><img id="dlgImgRight" src="assets/portraits/bran.webp" alt="대화 상대" /></div>
+    </div>
+    <div class="dlg-box" id="dlgBox">
+      <div class="dlg-spk-row">
+        <span class="dlg-speaker" id="dlgSpeaker">브란 오스</span>
+        <span class="dlg-role" id="dlgRole">중앙 왕국 복구파 의원</span>
+      </div>
+      <div class="dlg-dir" id="dlgDir"></div>
+      <div class="dlg-text" id="dlgText"></div>
+      <div class="dlg-hint" id="dlgHint">클릭 / 확인(Space·Enter·X / A) 계속 · ESC/STR 0.5초 홀드 스킵</div>
+    </div>
+  </div>
+
+  <!-- Parchment Chronicle Prologue Overlay -->
+  <div class="overlay" id="chronicleOverlay">
+    <div class="chron-card" id="chronCard">
+      <div class="chron-hd">
+        <div>
+          <div class="chron-kicker" id="chronKicker">PROLOGUE · ARDEL CHRONICLE</div>
+          <h2 class="chron-title" id="chronTitle">젖은 석판 위의 계약</h2>
+          <div class="chron-sub" id="chronSub"></div>
+          <div class="chron-badges" id="chronBadges"></div>
+        </div>
+        <button class="gbtn" id="btnChronSkip" type="button">스킵 (STR/ESC 0.5초)</button>
+      </div>
+      <div class="chron-body" id="chronBody"></div>
+      <div class="chron-ft">
+        <span class="chron-prog" id="chronProg">연대기 1 / 4</span>
+        <button class="gbtn pri sel" id="btnChronNext" type="button">다음 문단</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Stage 1 ZONE 1 Vertical Slice Clear / Defeat Settlement -->
+  <div class="overlay" id="resultOverlay">
+    <div class="result-box">
+      <div class="res-head">
+        <div>
+          <div class="title-kicker" id="resKicker">STAGE 1 ZONE 1 CLEAR · VERTICAL SLICE</div>
+          <h2 id="resTitle" class="modal-h2">객잔 앞 골목 돌파 완료</h2>
+        </div>
+        <div id="resRankBadge">S</div>
+      </div>
+      <div class="stat-table" id="resStats"></div>
+      <div class="btn-row" style="justify-content:center; margin-top:14px;">
+        <button class="gbtn pri sel" id="btnResultRetry" type="button">ZONE 1 다시 플레이</button>
+        <button class="gbtn cyan" id="btnResultTrain" type="button">콤보·광원 연습장</button>
+        <button class="gbtn" id="btnResultTitle" type="button">타이틀로</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="pad-toast" id="padToast"></div>
+</div>
+
+<!-- Local Offline Libraries (MIT — Zero External CDN) -->
+<script src="lib/pixi.min.js"></script>
+<script src="lib/howler.min.js"></script>
+
+<!-- Data Modules (Chat-App Editable Declarative Tables) -->
+<script src="js/data_anim.js"></script>
+<script src="js/hd8_manifest.js"></script>
+<script src="js/data_skills.js"></script>
+<script src="js/data_vfx.js"></script>
+<script src="js/data_story.js"></script>
+<script src="js/data_stage1.js"></script>
+
+<!-- Engine Core Modules (window.KAEL Single Namespace) -->
+<script src="js/input.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/sim_core.js"></script>
+<script src="js/sim_actions.js"></script>
+<script src="js/shaders_vfx.js"></script>
+<script src="js/render_pixi.js"></script>
+<script src="js/render_hud.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

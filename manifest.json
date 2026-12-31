@@ -1,0 +1,17 @@
+{
+  "name": "아르델 대륙 외전: 카엘 델의 저울",
+  "short_name": "카엘의 저울",
+  "description": "비 오는 아르벤의 밤 — PixiJS v8 WebGL2 광원·A+C 극화 이펙트 기반 2.5D 벨트스크롤 액션 RPG",
+  "start_url": "./index.html",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0b0907",
+  "theme_color": "#0d0a08",
+  "icons": [
+    {
+      "src": "assets/portraits/kael.webp",
+      "sizes": "240x270",
+      "type": "image/webp"
+    }
+  ]
+}

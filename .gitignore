@@ -1,0 +1,20 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.tmp
+
+# Python & Local Tool Caches
+__pycache__/
+*.pyc
+.venv/
+
+# Scrapped / Heavy 3D Source Binaries (2D Painterly Pipeline Only)
+*.fbx
+*.blend
+*.blend1
+*.glb
+*.gltf
+tools/kael_3d_ref/
+tools/mixamo_fbx/
