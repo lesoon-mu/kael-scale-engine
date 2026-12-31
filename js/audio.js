@@ -98,6 +98,7 @@
   const howls = {};
   let rainHowl = null;
   let rainPlaying = false;
+  let rainOn = true;
   let samplesInit = false;
 
   function initHowlerSamples() {
@@ -112,7 +113,7 @@
     }
     rainHowl = new root.Howl({
       src: ['assets/audio/rain_loop.wav'],
-      volume: 0.17,
+      volume: 0.22,
       loop: true,
       preload: true
     });
@@ -128,8 +129,9 @@
     return true;
   }
 
-  // --- Web Audio Tone & D-Minor Dark Orchestral Combat BGM ---
+  // --- Web Audio Tone & D-Minor Dark Orchestral Combat BGM (Click-Free Soft Envelope) ---
   let actx = null;
+  let masterBus = null;
   let sfxOn = true;
   let bgmOn = true;
   let bgmTimer = null;
@@ -138,7 +140,21 @@
   function ensureAC() {
     if (!actx) {
       const AC = root.AudioContext || root.webkitAudioContext;
-      if (AC) actx = new AC();
+      if (AC) {
+        actx = new AC();
+        const lp = actx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value = 5200;
+        const comp = actx.createDynamicsCompressor();
+        comp.threshold.value = -14;
+        comp.knee.value = 18;
+        comp.ratio.value = 4;
+        comp.attack.value = 0.006;
+        comp.release.value = 0.14;
+        lp.connect(comp);
+        comp.connect(actx.destination);
+        masterBus = lp;
+      }
     }
     if (actx && actx.state === 'suspended') actx.resume().catch(function () {});
     return actx;
@@ -147,17 +163,20 @@
   function tone(f1, f2, dur, type, vol, delay) {
     if (!sfxOn) return;
     const c = ensureAC();
-    if (!c) return;
+    if (!c || !masterBus) return;
     const t0 = c.currentTime + (delay || 0);
+    const atk = Math.min(0.008, dur * 0.25);
     const osc = c.createOscillator();
     const g = c.createGain();
-    osc.type = type || 'triangle';
-    osc.frequency.setValueAtTime(f1, t0);
+    const safeType = (type === 'square' || type === 'sawtooth') ? 'triangle' : (type || 'triangle');
+    osc.type = safeType;
+    osc.frequency.setValueAtTime(Math.max(24, f1), t0);
     osc.frequency.exponentialRampToValueAtTime(Math.max(24, f2), t0 + dur);
-    g.gain.setValueAtTime(vol || 0.14, t0);
-    g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.linearRampToValueAtTime(vol || 0.11, t0 + atk);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     osc.connect(g);
-    g.connect(c.destination);
+    g.connect(masterBus);
     osc.start(t0);
     osc.stop(t0 + dur + 0.015);
   }
@@ -168,47 +187,53 @@
   function startBgmLoop() {
     if (bgmTimer) return;
     bgmTimer = setInterval(function () {
-      if (!bgmOn || !actx || actx.state !== 'running') return;
+      if (!bgmOn || !actx || !masterBus || actx.state !== 'running') return;
       const mode = KAEL.SIM ? KAEL.SIM.state.mode : 'title';
       if (mode !== 'play' && mode !== 'ring') return;
       const c = actx;
-      const t = c.currentTime;
+      const t = c.currentTime + 0.015;
       const isBoss = KAEL.SIM.state.enemies.some((e) => e.isBoss && e.state !== 'dead');
       const idx = bgmStep++;
       if (idx % 2 === 0 || (isBoss && idx % 4 === 3)) {
         const osc = c.createOscillator();
         const g = c.createGain();
         osc.type = 'sine';
-        osc.frequency.setValueAtTime(isBoss ? 112 : 94, t);
-        osc.frequency.exponentialRampToValueAtTime(34, t + 0.14);
-        g.gain.setValueAtTime(0.075, t);
-        g.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
-        osc.connect(g); g.connect(c.destination);
-        osc.start(t); osc.stop(t + 0.16);
+        osc.frequency.setValueAtTime(isBoss ? 104 : 88, t);
+        osc.frequency.exponentialRampToValueAtTime(36, t + 0.14);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(0.062, t + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.155);
+        osc.connect(g); g.connect(masterBus);
+        osc.start(t); osc.stop(t + 0.17);
       }
       const bf = BASS_SEQ[idx % BASS_SEQ.length];
       {
         const osc = c.createOscillator();
         const flt = c.createBiquadFilter();
         const g = c.createGain();
-        osc.type = 'sawtooth';
+        osc.type = 'triangle';
         osc.frequency.setValueAtTime(bf, t);
         flt.type = 'lowpass';
-        flt.frequency.value = isBoss ? 500 : 320;
-        g.gain.setValueAtTime(0.04, t);
-        g.gain.exponentialRampToValueAtTime(0.001, t + 0.21);
-        osc.connect(flt); flt.connect(g); g.connect(c.destination);
-        osc.start(t); osc.stop(t + 0.22);
+        flt.frequency.value = isBoss ? 340 : 250;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(0.048, t + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.21);
+        osc.connect(flt); flt.connect(g); g.connect(masterBus);
+        osc.start(t); osc.stop(t + 0.225);
       }
       const lf = LEAD_SEQ[idx % LEAD_SEQ.length];
       if (lf > 0 && (isBoss || idx % 2 === 0)) {
         const osc = c.createOscillator();
+        const flt = c.createBiquadFilter();
         const g = c.createGain();
-        osc.type = isBoss ? 'sawtooth' : 'triangle';
+        osc.type = 'triangle';
         osc.frequency.setValueAtTime(lf, t);
-        g.gain.setValueAtTime(isBoss ? 0.026 : 0.020, t);
-        g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
-        osc.connect(g); g.connect(c.destination);
+        flt.type = 'lowpass';
+        flt.frequency.value = isBoss ? 1600 : 1200;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(isBoss ? 0.024 : 0.018, t + 0.014);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.215);
+        osc.connect(flt); flt.connect(g); g.connect(masterBus);
         osc.start(t); osc.stop(t + 0.23);
       }
     }, 220);
@@ -216,10 +241,10 @@
 
   function syncRainAmbience() {
     if (!rainHowl) return;
-    if (bgmOn && !rainPlaying) {
+    if (rainOn && !rainPlaying) {
       rainHowl.play();
       rainPlaying = true;
-    } else if (!bgmOn && rainPlaying) {
+    } else if (!rainOn && rainPlaying) {
       rainHowl.pause();
       rainPlaying = false;
     }
@@ -229,6 +254,7 @@
     Haptics,
     get sfxOn() { return sfxOn; },
     get bgmOn() { return bgmOn; },
+    get rainOn() { return rainOn; },
     init() { initHowlerSamples(); },
     unlock() {
       initHowlerSamples();
@@ -241,8 +267,13 @@
       bgmOn = !bgmOn;
       ensureAC();
       startBgmLoop();
-      syncRainAmbience();
       return bgmOn;
+    },
+    toggleRain() {
+      rainOn = !rainOn;
+      initHowlerSamples();
+      syncRainAmbience();
+      return rainOn;
     },
     swing(pitch, heavy) {
       const p = (pitch || 1) * (0.95 + Math.random() * 0.10);
@@ -268,8 +299,8 @@
       }
     },
     upper() {
-      playSample('swing_heavy', 1.25, 0.95);
-      tone(220, 740, 0.16, 'sawtooth', 0.12);
+      playSample('swing_heavy', 1.22, 0.92);
+      tone(240, 560, 0.14, 'sine', 0.07);
     },
     slam() {
       if (!playSample('slam', 0.95 + Math.random() * 0.08, 1)) {
@@ -308,26 +339,26 @@
     },
     skillCast(branch) {
       playSample('swing_heavy', branch === 'breaker' ? 0.84 : 1.12, 0.85);
-      if (branch === 'rush') tone(520, 960, 0.14, 'triangle', 0.10);
-      else if (branch === 'breaker') tone(125, 42, 0.24, 'sawtooth', 0.16);
-      else tone(720, 1280, 0.14, 'triangle', 0.10);
+      if (branch === 'rush') tone(480, 780, 0.13, 'sine', 0.06);
+      else if (branch === 'breaker') tone(118, 48, 0.20, 'sine', 0.09);
+      else tone(580, 920, 0.13, 'sine', 0.06);
     },
     awakening() {
-      playSample('explode', 0.80, 0.72);
-      tone(120, 42, 0.55, 'sawtooth', 0.22);
-      tone(440, 880, 0.42, 'triangle', 0.14);
+      playSample('explode', 0.82, 0.72);
+      tone(110, 44, 0.48, 'sine', 0.14);
+      tone(392, 660, 0.36, 'triangle', 0.08);
     },
     thunder() {
-      playSample('explode', 0.88, 0.90);
-      tone(1420, 260, 0.24, 'square', 0.14);
+      playSample('explode', 0.88, 0.86);
+      tone(720, 180, 0.20, 'triangle', 0.07);
     },
-    bottle() { tone(980, 240, 0.18, 'sine', 0.14); },
-    heal() { tone(440, 660, 0.14, 'sine', 0.14); tone(660, 880, 0.22, 'sine', 0.14, 0.09); },
-    coin() { tone(1320, 2040, 0.12, 'sine', 0.12); },
-    ui() { tone(640, 820, 0.06, 'triangle', 0.08); },
+    bottle() { tone(980, 240, 0.18, 'sine', 0.12); },
+    heal() { tone(440, 660, 0.14, 'sine', 0.12); tone(660, 880, 0.22, 'sine', 0.12, 0.09); },
+    coin() { tone(1320, 2040, 0.12, 'sine', 0.10); },
+    ui() { tone(640, 820, 0.06, 'triangle', 0.07); },
     hurt() {
       playSample('hit_heavy', 0.82, 0.85);
-      tone(165, 58, 0.16, 'sawtooth', 0.16);
+      tone(145, 58, 0.14, 'sine', 0.10);
     },
     chronicle() {
       tone(293.66, 440, 0.28, 'sine', 0.11);

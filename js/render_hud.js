@@ -108,79 +108,160 @@
     const KB = KAEL.INPUT.KEYBIND;
     const BUILD = KAEL.DATA_SKILLS.BUILD;
 
-    // 1) Top-Left Status Panel (Offset right of Menu Button)
-    const leftOffset = 108;
-    const stW = compact ? Math.min(378, W - leftOffset - 14) : 444;
-    const stH = compact ? 112 : 124;
+    // 1) Compact Top-Left Status Panel (Flush Top-Left, Height Strictly Matched to Portrait)
+    const leftX = 12;
+    const topY = 10;
+    const avW = compact ? 54 : 64;
+    const avH = compact ? 64 : 74;
+    const pad = 6;
+    const stH = avH + pad * 2; // 76px compact / 86px desktop
+    const stW = compact ? Math.min(266, Math.max(220, Math.floor(W * 0.36))) : 316;
+
     ctx.save();
     ctx.fillStyle = 'rgba(13, 9, 7, 0.92)';
     ctx.strokeStyle = p.counterBuff > 0 ? '#ffe575' : '#c99b56';
-    ctx.lineWidth = 2.6;
-    ctx.beginPath(); ctx.roundRect(leftOffset, 10, stW, stH, 10); ctx.fill(); ctx.stroke();
+    ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.roundRect(leftX, topY, stW, stH, 9); ctx.fill(); ctx.stroke();
 
-    const avW = compact ? 74 : 86, avH = compact ? 90 : 102;
     if (PIMG.kael && PIMG.kael.complete) {
       ctx.save();
-      ctx.beginPath(); ctx.roundRect(leftOffset + 9, 19, avW, avH, 8); ctx.clip();
-      ctx.drawImage(PIMG.kael, leftOffset + 9, 19, avW, avH);
+      ctx.beginPath(); ctx.roundRect(leftX + pad, topY + pad, avW, avH, 7); ctx.clip();
+      ctx.drawImage(PIMG.kael, leftX + pad, topY + pad, avW, avH);
       ctx.restore();
-      ctx.strokeStyle = p.counterBuff > 0 ? '#ffe575' : '#e6b25c'; ctx.lineWidth = 2.2;
-      ctx.beginPath(); ctx.roundRect(leftOffset + 9, 19, avW, avH, 8); ctx.stroke();
+      ctx.strokeStyle = p.counterBuff > 0 ? '#ffe575' : '#e6b25c'; ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.roundRect(leftX + pad, topY + pad, avW, avH, 7); ctx.stroke();
     }
 
-    const bx = leftOffset + 9 + avW + 12;
-    const bw = stW - (bx - leftOffset) - 12;
-    ctx.font = compact ? ('700 19px ' + FONT_SERIF) : ('700 22px ' + FONT_SERIF);
+    const bx = leftX + pad + avW + 9;
+    const bw = stW - (bx - leftX) - 9;
+    ctx.font = compact ? ('700 14.5px ' + FONT_SERIF) : ('700 16px ' + FONT_SERIF);
     ctx.textAlign = 'left';
-    drawHudText('카엘 델', bx, 35, '#f5e4be', 3.4);
-    ctx.font = compact ? ('700 15px ' + FONT_SANS) : ('700 16.5px ' + FONT_SANS);
+    drawHudText('카엘 델', bx, topY + (compact ? 19 : 21), '#f5e4be', 2.8);
+    ctx.font = compact ? ('700 12px ' + FONT_SANS) : ('700 13.5px ' + FONT_SANS);
     ctx.textAlign = 'right';
-    drawHudText('은화 ' + G.silver, leftOffset + stW - 12, 35, '#ffe382', 3.2);
+    drawHudText('은화 ' + G.silver, leftX + stW - 9, topY + (compact ? 19 : 21), '#ffe382', 2.6);
 
     // HP Bar
     ctx.textAlign = 'left';
-    const hpY = 43, hpH = compact ? 24 : 27;
+    const hpY = topY + (compact ? 24 : 27);
+    const hpH = compact ? 16 : 18;
     ctx.fillStyle = '#140e0b'; ctx.fillRect(bx, hpY, bw, hpH);
     const hpR = Math.max(0, p.hp / p.maxHp);
     ctx.fillStyle = hpR > 0.35 ? '#c8343c' : '#e83030';
-    ctx.fillRect(bx + 2, hpY + 2, (bw - 4) * hpR, hpH - 4);
-    ctx.font = compact ? ('700 14.5px ' + FONT_SANS) : ('700 16px ' + FONT_SANS);
-    drawHudText('HP ' + Math.ceil(p.hp) + ' / ' + p.maxHp, bx + 8, hpY + hpH - 6.5, '#ffffff', 3.2);
+    ctx.fillRect(bx + 1.5, hpY + 1.5, (bw - 3) * hpR, hpH - 3);
+    ctx.font = compact ? ('700 11.5px ' + FONT_SANS) : ('700 12.5px ' + FONT_SANS);
+    drawHudText('HP ' + Math.ceil(p.hp) + ' / ' + p.maxHp, bx + 6, hpY + hpH - 4, '#ffffff', 2.6);
 
     // Guard Bar
-    const gdY = hpY + hpH + 5;
-    ctx.fillStyle = '#140e0b'; ctx.fillRect(bx, gdY, bw, 12);
+    const gdY = hpY + hpH + 4;
+    const gdH = compact ? 7 : 8;
+    ctx.fillStyle = '#140e0b'; ctx.fillRect(bx, gdY, bw, gdH);
     ctx.fillStyle = '#6ec8ff';
-    ctx.fillRect(bx + 1.5, gdY + 1.5, (bw - 3) * (p.guardHp / p.maxGuardHp), 9);
+    ctx.fillRect(bx + 1, gdY + 1, (bw - 2) * (p.guardHp / p.maxGuardHp), gdH - 2);
 
     // Awakening Bar
-    const awY = gdY + 17, awH = compact ? 23 : 26;
+    const awY = gdY + gdH + 4;
+    const awH = topY + stH - pad - awY;
     ctx.fillStyle = '#140e0b'; ctx.fillRect(bx, awY, bw, awH);
     const awR = p.awake >= 100;
     ctx.fillStyle = awR ? (Math.floor(G.time * 10) % 2 ? '#ffe675' : '#e68c2e') : '#c7852c';
-    ctx.fillRect(bx + 2, awY + 2, (bw - 4) * (p.awake / 100), awH - 4);
-    ctx.font = compact ? ('700 13.5px ' + FONT_SANS) : ('700 15px ' + FONT_SANS);
+    ctx.fillRect(bx + 1.5, awY + 1.5, (bw - 3) * (p.awake / 100), awH - 3);
+    ctx.font = compact ? ('700 11px ' + FONT_SANS) : ('700 12px ' + FONT_SANS);
     if (awR) {
       ctx.fillStyle = '#140b03';
-      ctx.fillText('각성 준비 [' + KB.shortCombo('awakening') + ']', bx + 8, awY + awH - 6.5);
+      ctx.fillText('각성 준비 [' + KB.shortCombo('awakening') + ']', bx + 6, awY + awH - 3.5);
     } else {
-      drawHudText('각성 ' + Math.floor(p.awake) + '% · SP ' + (G.training || BUILD.freeUnlock ? '∞' : BUILD.sp), bx + 8, awY + awH - 6.5, '#fff5da', 3.0);
+      drawHudText('각성 ' + Math.floor(p.awake) + '% · SP ' + (G.training || BUILD.freeUnlock ? '∞' : BUILD.sp), bx + 6, awY + awH - 3.5, '#fff5da', 2.5);
     }
 
-    // 1B) Combat Guide & Stage Status Strip under Status Panel
+    // 1B) Top-Center Stage / Wave / Basic Combo Box (Responsive 2~3 Lines, Height Strictly <= Portrait Box)
     const pal = KAEL.DATA_VFX.getActivePalette();
-    const qual = KAEL.DATA_VFX.getActiveQuality();
-    const stripCol = p.counterBuff > 0 ? '#ffe575' : '#c99b56';
-    ctx.fillStyle = 'rgba(13, 9, 7, 0.88)';
-    ctx.strokeStyle = stripCol; ctx.lineWidth = 1.6;
-    ctx.beginPath(); ctx.roundRect(leftOffset, stH + 16, stW, 24, 6); ctx.fill(); ctx.stroke();
-    ctx.font = '700 12px ' + FONT_SANS;
-    ctx.fillStyle = '#e8d8be';
-    const guideKeys = '균열(한손) ' + KB.kbLabel(KB.kb.attack) + ' → 기폭(양손) ' + KB.kbLabel(KB.kb.heavy) + ' · 패링 ' + KB.kbLabel(KB.kb.guard);
-    const baseText = G.training
-      ? (guideKeys + '  |  검기: ' + pal.label + '  |  광원: ' + qual.id.toUpperCase())
-      : (guideKeys + '  |  저울 ' + (G.alignment >= 0 ? '+' : '') + G.alignment + '  |  WAVE ' + G.wave + '/2');
-    ctx.fillText(baseText, leftOffset + 10, stH + 32.5);
+    const menuReserve = 100; // top-right menu button space
+    const availLeft = leftX + stW + 10;
+    const availRight = W - menuReserve;
+    const availW = availRight - availLeft;
+    if (availW >= 150) {
+      const boxW = Math.min(440, availW);
+      const boxX = availLeft + (availW - boxW) * 0.5;
+      const diff = KAEL.DATA_STAGE1.getActiveDifficulty ? KAEL.DATA_STAGE1.getActiveDifficulty() : { name: '베테랑 용병' };
+      const line1 = G.training
+        ? ('연습장 · ' + diff.name + ' · ' + (G.trainDummyStop ? '허수아비(정지)' : '전투') + ' · ' + pal.label)
+        : ('STAGE ' + (G.stage || 1) + ' · WAVE ' + G.wave + '/' + (G.totalWaves || 2) + ' · ' + diff.name + ' · 저울 ' + (G.alignment >= 0 ? '+' : '') + G.alignment);
+      const comboFull = '균열(한손) ' + KB.kbLabel(KB.kb.attack) + ' → 기폭(양손) ' + KB.kbLabel(KB.kb.heavy) + ' · 패링 ' + KB.kbLabel(KB.kb.guard);
+      const comboPartA = '균열(한손) ' + KB.kbLabel(KB.kb.attack) + ' → 기폭(양손) ' + KB.kbLabel(KB.kb.heavy);
+      const comboPartB = '가드·패링 ' + KB.kbLabel(KB.kb.guard) + ' · 회피 ' + KB.kbLabel(KB.kb.dodge);
+
+      const fontSize = compact ? 11 : 12;
+      ctx.font = '700 ' + fontSize + 'px ' + FONT_SANS;
+      const innerMax = boxW - 20;
+      const infoLines = [];
+      if (ctx.measureText(line1).width <= innerMax) {
+        infoLines.push({ txt: line1, col: '#f5dfb0' });
+      } else {
+        infoLines.push({
+          txt: G.training ? ('연습장 · ' + (G.trainDummyStop ? '허수아비' : '실전') + ' · ' + pal.label) : ('S' + (G.stage || 1) + ' · W' + G.wave + '/' + (G.totalWaves || 2) + ' · 저울 ' + (G.alignment >= 0 ? '+' : '') + G.alignment),
+          col: '#f5dfb0'
+        });
+      }
+      if (ctx.measureText(comboFull).width <= innerMax) {
+        infoLines.push({ txt: comboFull, col: '#e8d8be' });
+      } else {
+        infoLines.push({ txt: comboPartA, col: '#e8d8be' });
+        infoLines.push({ txt: comboPartB, col: '#d4c4ac' });
+      }
+
+      const lineH = infoLines.length >= 3 ? (compact ? 16 : 18) : (compact ? 19 : 21);
+      const boxH = Math.min(stH, Math.max(46, infoLines.length * lineH + 16));
+      ctx.fillStyle = 'rgba(13, 9, 7, 0.88)';
+      ctx.strokeStyle = p.counterBuff > 0 ? '#ffe575' : 'rgba(201, 155, 86, 0.72)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.roundRect(boxX, topY, boxW, boxH, 8); ctx.fill(); ctx.stroke();
+
+      ctx.textAlign = 'center';
+      const startY = topY + (boxH - infoLines.length * lineH) * 0.5 + lineH * 0.74;
+      for (let li = 0; li < infoLines.length; li++) {
+        ctx.font = (li === 0 ? '700 ' : '600 ') + fontSize + 'px ' + FONT_SANS;
+        ctx.fillStyle = infoLines[li].col;
+        ctx.fillText(infoLines[li].txt, boxX + boxW * 0.5, startY + li * lineH);
+      }
+    }
+
+    // 1C) Boss HP Bar (Cleanly below Top-Center Info Box or Top-Right Menu, Never Overlapping)
+    const liveBoss = G.enemies.find((e) => e.isBoss && e.state !== 'dead');
+    if (liveBoss) {
+      const bbW = compact ? Math.min(310, W - 28) : 410;
+      const bbH = 48;
+      const bbX = G.training ? (W - bbW) * 0.5 : (W - bbW - 12);
+      const bbY = G.training ? (topY + stH + 10) : 54;
+      ctx.save();
+      ctx.fillStyle = 'rgba(15, 9, 8, 0.92)';
+      ctx.strokeStyle = (liveBoss.phase || 1) >= 2 ? '#ff8b4a' : '#c99b56';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath(); ctx.roundRect(bbX, bbY, bbW, bbH, 8); ctx.fill(); ctx.stroke();
+
+      const pIm = PIMG[liveBoss.portrait || liveBoss.type];
+      const pOff = pIm && pIm.complete ? 40 : 0;
+      if (pIm && pIm.complete) {
+        ctx.save();
+        ctx.beginPath(); ctx.roundRect(bbX + 5, bbY + 5, 34, 38, 5); ctx.clip();
+        ctx.drawImage(pIm, bbX + 5, bbY + 5, 34, 38);
+        ctx.restore();
+      }
+      const tx = bbX + 9 + pOff;
+      const barW = bbW - pOff - 18;
+      ctx.textAlign = 'left';
+      ctx.font = '700 13px ' + FONT_SERIF;
+      drawHudText(liveBoss.name + ((liveBoss.phase || 1) >= 2 ? ' [2P]' : ''), tx, bbY + 19, '#f7e1b5', 2.8);
+      ctx.textAlign = 'right';
+      ctx.font = '700 12px ' + FONT_SANS;
+      drawHudText(Math.max(0, Math.ceil(liveBoss.hp)) + ' / ' + liveBoss.maxHp, bbX + bbW - 9, bbY + 19, '#ffd8a8', 2.6);
+
+      ctx.fillStyle = '#180d0b'; ctx.fillRect(tx, bbY + 26, barW, 13);
+      const br = Math.max(0, liveBoss.hp / Math.max(1, liveBoss.maxHp));
+      ctx.fillStyle = (liveBoss.phase || 1) >= 2 ? '#e04828' : '#b82a34';
+      ctx.fillRect(tx + 1.5, bbY + 27.5, (barW - 3) * br, 10);
+      ctx.restore();
+    }
 
     // 2) Combo Counter (Right Side)
     if (G.combo >= 2) {

@@ -20,6 +20,8 @@
   <!-- Training-Only Quick Tools (Hidden in Story Mode) -->
   <div class="hud-top-right">
     <div id="trainTools">
+      <button class="mini-hud-btn on" id="btnTrainAiStop" type="button">허수아비(공격중지): ON</button>
+      <button class="mini-hud-btn" id="btnTrainPreset" type="button">대상: 잡졸 4종</button>
       <button class="mini-hud-btn on" id="btnTrainNoCd" type="button">쿨타임 0: ON</button>
       <button class="mini-hud-btn" id="btnTrainMaxAwake" type="button">각성 100%</button>
       <button class="mini-hud-btn" id="btnTrainSpawn" type="button">적·화약통 리셋</button>
@@ -59,9 +61,19 @@
           비 오는 아르벤의 밤 — 97년 전 봉인 기록 사본을 둘러싼 회색 용병 카엘 델의 검술 액션 수직 슬라이스입니다.
         </p>
         <div class="ctrl-pill-grid" id="titleCtrlGrid"></div>
+        <div class="diff-bar">
+          <div class="diff-row">
+            <span class="diff-lbl">난이도 선택:</span>
+            <button class="gbtn diff-btn" id="btnDiffNovice" data-diff="novice" type="button">초보 용병</button>
+            <button class="gbtn diff-btn on" id="btnDiffVeteran" data-diff="veteran" type="button">베테랑 용병</button>
+            <button class="gbtn diff-btn" id="btnDiffCaptain" data-diff="captain" type="button">용병 대장</button>
+            <button class="gbtn diff-btn" id="btnDiffLonewolf" data-diff="lonewolf" type="button">고독한 늑대</button>
+          </div>
+          <div class="diff-desc" id="titleDiffDesc">적 체력 1.8배 · 적 피해 1.0배 — 균열·기폭 콤보 표준 밸런스</div>
+        </div>
         <div class="btn-row">
-          <button class="gbtn pri sel" id="btnStartGame" type="button">Stage 1 ZONE 1 시작</button>
-          <button class="gbtn cyan" id="btnStartTraining" type="button">콤보·광원 연습장</button>
+          <button class="gbtn pri sel" id="btnStartGame" type="button">캠페인 시작 (Stage 1~4)</button>
+          <button class="gbtn cyan" id="btnStartTraining" type="button">연습장 (허수아비·보스)</button>
           <button class="gbtn" id="btnTitleSkill" type="button">스킬트리 · 4슬롯</button>
           <button class="gbtn" id="btnTitleKeybind" type="button">키 / 패드 설정</button>
           <button class="gbtn" id="btnTitleGfxQ" type="button">광원 품질: 상</button>
@@ -70,6 +82,13 @@
           <button class="gbtn" id="btnTitleSwapAB" type="button">배열: Xbox</button>
           <button class="gbtn" id="btnTitleTouch" type="button">터치 패드: 자동</button>
           <button class="gbtn" id="btnTitleFull" type="button">전체화면</button>
+        </div>
+        <div class="btn-row" style="margin-top:8px;">
+          <span style="font-size:12px; color:#c8b498; font-weight:700;">스테이지 바로 테스트:</span>
+          <button class="gbtn" id="btnJumpS1" type="button" style="padding:5px 10px; font-size:12px;">S1 아르벤</button>
+          <button class="gbtn" id="btnJumpS2" type="button" style="padding:5px 10px; font-size:12px;">S2 철등산(마르쿠스)</button>
+          <button class="gbtn" id="btnJumpS3" type="button" style="padding:5px 10px; font-size:12px;">S3 벨문숲(다리우스·실라스)</button>
+          <button class="gbtn" id="btnJumpS4" type="button" style="padding:5px 10px; font-size:12px;">S4 항구·의회(코르빈·로한)</button>
         </div>
       </div>
     </div>
@@ -89,18 +108,27 @@
         <button class="gbtn" id="btnPauseKeybind" type="button">키 / 패드 설정</button>
         <button class="gbtn" id="btnPauseGfxQ" type="button">광원 품질: 상</button>
         <button class="gbtn" id="btnPauseVfxPal" type="button">검기 톤: 아르벤 적흑</button>
+        <button class="gbtn" id="btnPauseDiff" type="button">난이도: 베테랑 용병</button>
         <button class="gbtn" id="btnPauseAspect" type="button">화면비: 자동 Hor+</button>
         <button class="gbtn" id="btnPauseZoom" type="button">줌: 100%</button>
         <button class="gbtn" id="btnPauseSwapAB" type="button">배열: Xbox</button>
         <button class="gbtn" id="btnPauseSfx" type="button">효과음: ON</button>
-        <button class="gbtn" id="btnPauseBgm" type="button">전투 BGM·빗소리: ON</button>
+        <button class="gbtn" id="btnPauseBgm" type="button">전투 BGM: ON</button>
+        <button class="gbtn" id="btnPauseRain" type="button">빗소리: ON</button>
         <button class="gbtn" id="btnPauseVib" type="button">진동: ON</button>
         <button class="gbtn" id="btnPauseBox" type="button">판정선: OFF</button>
         <button class="gbtn" id="btnPauseTouch" type="button">터치 패드: 자동</button>
         <button class="gbtn" id="btnPauseFull" type="button">전체화면</button>
         <button class="gbtn cyan" id="btnPauseTrain" type="button">연습장 이동</button>
-        <button class="gbtn" id="btnPauseRestart" type="button">ZONE 1 재시작</button>
+        <button class="gbtn" id="btnPauseRestart" type="button">현재 스테이지 재시작</button>
         <button class="gbtn" id="btnPauseTitle" type="button">타이틀로</button>
+      </div>
+      <div class="btn-row" style="justify-content:center; margin-top:10px;">
+        <span style="font-size:12px; color:#c8b498; font-weight:700;">스테이지 이동:</span>
+        <button class="gbtn" id="btnPauseS1" type="button" style="padding:5px 10px; font-size:12px;">S1 아르벤</button>
+        <button class="gbtn" id="btnPauseS2" type="button" style="padding:5px 10px; font-size:12px;">S2 철등산</button>
+        <button class="gbtn" id="btnPauseS3" type="button" style="padding:5px 10px; font-size:12px;">S3 벨문숲</button>
+        <button class="gbtn" id="btnPauseS4" type="button" style="padding:5px 10px; font-size:12px;">S4 왕도결전</button>
       </div>
     </div>
   </div>
@@ -202,20 +230,40 @@
     </div>
   </div>
 
-  <!-- Stage 1 ZONE 1 Vertical Slice Clear / Defeat Settlement -->
+  <!-- Stage Route Fork Choice Overlay -->
+  <div class="overlay" id="choiceOverlay">
+    <div class="choice-box">
+      <div class="title-kicker" id="choiceKicker">SCALE DECISION · 갈림길 선택</div>
+      <h2 class="modal-h2" id="choiceTitle">저울의 방향을 선택하십시오</h2>
+      <div class="choice-sub" id="choiceSub"></div>
+      <div class="choice-grid">
+        <button type="button" class="choice-card reform" id="btnChoiceA">
+          <span class="choice-tag" id="choiceTagA">루트 A · 개혁</span>
+          <b class="choice-name" id="choiceNameA"></b>
+        </button>
+        <button type="button" class="choice-card pragmatic" id="btnChoiceB">
+          <span class="choice-tag" id="choiceTagB">루트 B · 실리</span>
+          <b class="choice-name" id="choiceNameB"></b>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Stage Clear / Defeat Settlement -->
   <div class="overlay" id="resultOverlay">
     <div class="result-box">
       <div class="res-head">
         <div>
-          <div class="title-kicker" id="resKicker">STAGE 1 ZONE 1 CLEAR · VERTICAL SLICE</div>
-          <h2 id="resTitle" class="modal-h2">객잔 앞 골목 돌파 완료</h2>
+          <div class="title-kicker" id="resKicker">STAGE CLEAR</div>
+          <h2 id="resTitle" class="modal-h2">스테이지 돌파 완료</h2>
         </div>
         <div id="resRankBadge">S</div>
       </div>
       <div class="stat-table" id="resStats"></div>
       <div class="btn-row" style="justify-content:center; margin-top:14px;">
-        <button class="gbtn pri sel" id="btnResultRetry" type="button">ZONE 1 다시 플레이</button>
-        <button class="gbtn cyan" id="btnResultTrain" type="button">콤보·광원 연습장</button>
+        <button class="gbtn pri sel" id="btnResultNext" type="button" style="display:none;">다음 스테이지로</button>
+        <button class="gbtn" id="btnResultRetry" type="button">현재 스테이지 재도전</button>
+        <button class="gbtn cyan" id="btnResultTrain" type="button">연습장</button>
         <button class="gbtn" id="btnResultTitle" type="button">타이틀로</button>
       </div>
     </div>

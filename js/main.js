@@ -20,9 +20,7 @@
 
     if (G.mode === 'title') {
       G.time += rawDt;
-      if (Input.consume('skillA') || Input.consume('attack') || Input.consume('pause')) {
-        KAEL.AUDIO.unlock(); KAEL.AUDIO.ui(); KAEL.SIM.startGame(false);
-      }
+      UI.stepOverlayNav('titleOverlay');
     } else if (G.mode === 'chronicle') {
       G.time += rawDt;
       if (!UI.stepSkipHold(rawDt, 'btnChronSkip', UI.skipChronicle)) {
@@ -33,6 +31,7 @@
       UI.stepDialogue(rawDt);
     } else if (G.mode === 'skilltree') {
       if (Input.consume('pause') || Input.consume('dodge')) UI.closeCustomModal();
+      else UI.stepOverlayNav('skillTreeOverlay');
     } else if (G.mode === 'keybind') {
       const pSt = document.getElementById('kbPadStatus');
       if (pSt) {
@@ -41,15 +40,21 @@
           : '감지된 패드 없음 (물리 버튼을 누르면 자동 인식 · 안드로이드 지문센서 더미 슬롯 자동 제외)';
         if (pSt.textContent !== txt) pSt.textContent = txt;
       }
-      if (!KAEL.INPUT.KEYBIND.listening && (Input.consume('pause') || Input.consume('dodge'))) UI.closeCustomModal();
+      if (!KAEL.INPUT.KEYBIND.listening) {
+        if (Input.consume('pause') || Input.consume('dodge')) UI.closeCustomModal();
+        else UI.stepOverlayNav('keybindOverlay');
+      }
     } else if (G.mode === 'pause') {
       if (Input.consume('pause') || Input.consume('dodge')) {
         KAEL.AUDIO.ui(); UI.closeAllOverlays(); G.mode = 'play';
+      } else {
+        UI.stepOverlayNav('pauseOverlay');
       }
+    } else if (G.mode === 'choice') {
+      G.time += rawDt;
+      UI.stepOverlayNav('choiceOverlay');
     } else if (G.mode === 'result') {
-      if (Input.consume('skillA') || Input.consume('attack')) {
-        KAEL.AUDIO.ui(); KAEL.SIM.startGame(false);
-      }
+      UI.stepOverlayNav('resultOverlay');
     } else if (G.mode === 'play') {
       if (Input.consume('pause')) {
         KAEL.AUDIO.ui(); G.mode = 'pause';

@@ -49,20 +49,20 @@ html, body {
 
 /* HUD Top Buttons */
 #btnHudMenu {
-  position: absolute; top: 12px; left: 12px; z-index: 26;
+  position: absolute; top: 10px; right: 12px; z-index: 26;
   display: none; align-items: center; justify-content: center;
-  min-width: 82px; height: 42px; padding: 0 14px;
+  min-width: 76px; height: 38px; padding: 0 12px;
   border: 2px solid rgba(217, 167, 86, 0.85);
   background: linear-gradient(180deg, rgba(28, 21, 15, 0.94), rgba(12, 9, 7, 0.96));
-  color: var(--gold-hi); font-family: var(--font-serif); font-size: 15px; font-weight: 700;
+  color: var(--gold-hi); font-family: var(--font-serif); font-size: 14.5px; font-weight: 700;
   border-radius: 8px; cursor: pointer; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.8);
 }
 #btnHudMenu:hover { border-color: #fff0b8; background: rgba(217, 167, 86, 0.25); }
 body.hud-active #btnHudMenu { display: flex; }
 
 .hud-top-right {
-  position: absolute; top: 12px; right: 12px; z-index: 25;
-  max-width: calc(100% - 372px);
+  position: absolute; top: 54px; right: 12px; z-index: 25;
+  max-width: min(560px, calc(100% - 24px));
   display: none; gap: 5px; flex-wrap: wrap; justify-content: flex-end;
 }
 body.training-on.hud-active .hud-top-right { display: flex; }
@@ -117,6 +117,16 @@ body.training-on.hud-active .hud-top-right { display: flex; }
   font-size: clamp(12px, 1.28vw, 13.8px); color: #eadecf;
 }
 .ctrl-pill-grid b { color: var(--gold-hi); }
+.diff-bar {
+  background: rgba(14, 10, 8, 0.84); border: 1px solid #513e2c; border-radius: 9px;
+  padding: 8px 11px; margin-bottom: 10px;
+}
+.diff-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.diff-lbl { font-size: 12.5px; font-weight: 700; color: var(--gold-hi); margin-right: 2px; }
+.diff-btn { padding: 5px 11px; font-size: 12.5px; }
+.diff-btn.on { border-color: #ffe08a; background: rgba(217, 167, 86, 0.28); color: #fff6d6; }
+.diff-btn[data-diff="lonewolf"].on { border-color: #e6685c; background: rgba(201, 76, 68, 0.30); color: #ffdad6; }
+.diff-desc { font-size: 12px; color: #ccb9a0; margin-top: 5px; }
 
 .btn-row { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
 .gbtn {
@@ -150,6 +160,29 @@ body.training-on.hud-active .hud-top-right { display: flex; }
 .stat-line { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dotted rgba(255, 255, 255, 0.1); }
 .stat-line:last-child { border-bottom: none; }
 .stat-line b { color: var(--gold-hi); }
+
+/* Stage Route Fork Choice Modal */
+.choice-box {
+  width: min(94%, 760px);
+  background: var(--panel); border: 2px solid var(--gold); border-radius: 12px;
+  padding: 20px 24px; box-shadow: 0 22px 64px rgba(0, 0, 0, 0.95); text-align: center;
+}
+.choice-sub { font-size: 13.5px; color: #c8b69e; margin-bottom: 14px; }
+.choice-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 640px) { .choice-grid { grid-template-columns: 1fr; } }
+.choice-card {
+  display: flex; flex-direction: column; gap: 6px; text-align: left;
+  padding: 14px 16px; border-radius: 10px; cursor: pointer;
+  background: #17120e; border: 2px solid #5a4632; color: var(--text); transition: .14s;
+}
+.choice-card.reform { border-color: rgba(72, 184, 160, 0.72); }
+.choice-card.reform:hover, .choice-card.reform.sel { background: rgba(72, 184, 160, 0.22); border-color: #82f0dc; box-shadow: 0 0 0 2px rgba(130, 240, 220, 0.45); }
+.choice-card.pragmatic { border-color: rgba(217, 167, 86, 0.72); }
+.choice-card.pragmatic:hover, .choice-card.pragmatic.sel { background: rgba(217, 167, 86, 0.24); border-color: #ffe08a; box-shadow: 0 0 0 2px rgba(255, 224, 138, 0.45); }
+.gbtn.sel, .sk-card.sel, .st-slot-pill.sel, .pk-big.sel, .kb-btn.sel { outline: 2px solid #ffe596; outline-offset: 1px; }
+.choice-tag { font-size: 12px; font-weight: 700; color: var(--gold-hi); }
+.choice-card.reform .choice-tag { color: #8ef5e4; }
+.choice-name { font-family: var(--font-serif); font-size: 15.5px; line-height: 1.48; color: #f6ecda; }
 
 /* Skill Tree & Keybind Modals */
 .st-box, .kb-box {

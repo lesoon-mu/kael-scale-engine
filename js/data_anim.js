@@ -246,10 +246,10 @@
   // New sprites: 30..35=run, 36..40=1H(prep/down/horiz/lunge/up), 41..43=2H(sweep/slam/mid), 44..45=hurt, 46..48=2H(overhead/drag/scoop)
   const KAEL_TIMELINES = {
     legacy: {
-      combo1: [36, 36, 37, 37, 37, 37],
-      combo2: [36, 38, 38, 38, 38],
+      combo1: [36, 38, 38, 38, 38],
+      combo2: [37, 40, 40, 40, 40],
       combo3: [36, 39, 39, 39, 39, 39],
-      combo4: [37, 40, 40, 40, 40, 40],
+      combo4: [40, 38, 38, 38, 38, 38],
       combo5: [20, 39, 39, 39, 39, 38],
       heavy1: [11, 11, 11, 41, 41, 41, 41],
       heavy2: [46, 46, 46, 42, 42, 42, 24],

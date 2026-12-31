@@ -425,7 +425,7 @@
 
     initListeners() {
       window.addEventListener('keydown', (e) => {
-        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(e.code)) e.preventDefault();
+        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab', 'Enter'].includes(e.code)) e.preventDefault();
         const mode = KAEL.SIM ? KAEL.SIM.state.mode : 'title';
         if (e.code === 'Escape' && !KEYBIND.listening && (mode === 'skilltree' || mode === 'keybind')) {
           e.preventDefault();
@@ -464,6 +464,8 @@
           if (e.code === 'ArrowRight' || (useWASD && e.code === 'KeyD')) { this.justPressed.uiRight = true; this.checkDoubleTap(1); }
           if (e.code === 'ArrowUp' || (useWASD && e.code === 'KeyW')) this.justPressed.uiUp = true;
           if (e.code === 'ArrowDown' || (useWASD && e.code === 'KeyS')) this.justPressed.uiDown = true;
+          if (e.code === 'Digit1') this.justPressed.digit1 = true;
+          if (e.code === 'Digit2') this.justPressed.digit2 = true;
 
           let matched = false;
           if (e.code === 'Space' && mode !== 'play' && KEYBIND.kb.pause !== 'Space') {

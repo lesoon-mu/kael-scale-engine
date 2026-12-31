@@ -66,7 +66,7 @@
   }
 
   // 1H Swift Light Attack 4-Hit Combo (Key: X / Pad: X) — Every hit stacks Fissure (+1)!
-  // 1: Diagonal Down -> 2: Horizontal Slash -> 3: Forward Lunge Thrust (3 stacks!) -> 4: Rising 1H Slash
+  // 1: Wide Forward Slash (38) -> 2: Rising Diagonal Slash (40) -> 3: Forward Lunge Thrust (39, 3 stacks!) -> 4: High-to-Forward Finisher (40->38)
   function triggerGroundAttack(step) {
     const S = KAEL.SIM;
     const G = S.state;
@@ -78,54 +78,63 @@
     p.hitIds.clear();
     p.skillDmgMult = 1.0;
 
-    const col1 = '#c4f5eb';
-    const colH = '#82f0dc';
+    const hasMoveX = Math.abs(Input.moveX) > 0.15;
+    const hasMoveY = Math.abs(Input.moveY) > 0.15;
     if (step === 1) {
+      // Wide Forward Horizontal 1H Slash (frame 36 -> 38; blade tip at +185, z=148; stationary unless directional input held!)
       p.stateTimer = 0.19; p.stateTotal = 0.19;
-      p.vx = p.facing * 255; p.vy = Input.moveY * 105;
+      p.vx = hasMoveX ? p.facing * 235 : 0;
+      p.vy = hasMoveY ? Input.moveY * 105 : 0;
       p.pendingHit = {
-        delay: 0.036, fired: false,
+        delay: 0.042, fired: false,
         onActive: function () {
-          S.addTipTrail(p.x, p.y, p.facing, [20, 212], [138, 132], [94, 18], { width: 8.5, dur: 0.13, alpha: 0.42, outerCol: '#8eb8cc', coreCol: '#eef8fc' });
-          S.spawnCombatLight(p.x + p.facing * 98, p.y, 76, 'slashLight');
-          KAEL.AUDIO.swing(1.24, false);
+          S.addCrescentSlash(p.x + p.facing * 140, p.y, 140, p.facing, 122, -0.45, 0.45, null, 20, 0.12, {
+            exactPos: true, followPlayer: true, frames: [0, 0, 3], rot: -0.14, squashY: 0.46, alphaScale: 1.52, sizeMult: 1.24
+          });
+          KAEL.AUDIO.swing(1.20, false);
           S.hitEnemiesInBox({
-            frontMin: -24, frontMax: 186, rangeZ: 70, minZ: 0, maxZ: 195,
+            frontMin: -20, frontMax: 194, rangeZ: 72, minZ: 0, maxZ: 205,
             dmg: 12, kbX: 16, addFissure: 1,
-            pullToX: p.x + p.facing * 98, pullStrength: 0.26,
-            hitstop: 3, shake: 4, zoom: 1.012, tag: '1H_DOWN_1'
+            pullToX: p.x + p.facing * 104, pullStrength: 0.26,
+            hitstop: 3, shake: 4, zoom: 1.012, tag: '1H_HORIZ_1'
           });
         }
       };
     } else if (step === 2) {
+      // Rising Diagonal 1H Slash (frame 37 -> 40; normal flipY=+1 sweeps bottom-front UP onto blade tip +132, z=212!)
       p.stateTimer = 0.20; p.stateTotal = 0.20;
-      p.vx = p.facing * 290; p.vy = Input.moveY * 110;
+      p.vx = hasMoveX ? p.facing * 250 : 0;
+      p.vy = hasMoveY ? Input.moveY * 110 : 0;
       p.pendingHit = {
-        delay: 0.040, fired: false,
+        delay: 0.044, fired: false,
         onActive: function () {
-          S.addTipTrail(p.x, p.y, p.facing, [76, 48], [188, 76], [188, 152], { width: 8.5, dur: 0.14, alpha: 0.42, outerCol: '#8eb8cc', coreCol: '#eef8fc' });
-          S.spawnCombatLight(p.x + p.facing * 155, p.y, 128, 'slashLight');
-          KAEL.AUDIO.swing(1.32, false);
+          S.addCrescentSlash(p.x + p.facing * 104, p.y, 152, p.facing, 124, -0.85, 0.85, null, 20, 0.13, {
+            exactPos: true, followPlayer: true, frames: [0, 0, 3], rot: -0.34, squashY: 0.90, alphaScale: 1.54, sizeMult: 1.24
+          });
+          KAEL.AUDIO.swing(1.30, false);
           S.hitEnemiesInBox({
-            frontMin: -24, frontMax: 196, rangeZ: 74, minZ: 0, maxZ: 210,
+            frontMin: -20, frontMax: 184, rangeZ: 74, minZ: 0, maxZ: 222,
             dmg: 14, kbX: 18, addFissure: 1,
             pullToX: p.x + p.facing * 104, pullStrength: 0.28,
-            hitstop: 3, shake: 4, zoom: 1.015, tag: '1H_HORIZ_2'
+            hitstop: 3, shake: 4, zoom: 1.015, tag: '1H_UP_2'
           });
         }
       };
     } else if (step === 3) {
-      // Forward Lunge Thrust (전진 직선 찌르기 — reaches 3 Fissure stacks cleanly!)
+      // Forward Lunge Thrust (frame 36 -> 39; blade tip dead horizontal at +214, z=133!)
       p.stateTimer = 0.23; p.stateTotal = 0.23;
-      p.vx = p.facing * 415; p.vy = Input.moveY * 85;
+      p.vx = hasMoveX ? p.facing * 310 : 0;
+      p.vy = hasMoveY ? Input.moveY * 85 : 0;
       p.pendingHit = {
         delay: 0.042, fired: false,
         onActive: function () {
-          S.addTipTrail(p.x, p.y, p.facing, [68, 133], [148, 133], [214, 133], { width: 5.5, dur: 0.13, alpha: 0.44, outerCol: '#8ad4cc', coreCol: '#f2fffd', followPlayer: true });
-          S.spawnDirectionalSparks(p.x + p.facing * 172, p.y, 132, p.facing, '#c8f8ef', 5, 340);
+          S.addCrescentSlash(p.x + p.facing * 164, p.y, 134, p.facing, 136, -0.15, 0.15, null, 20, 0.11, {
+            exactPos: true, followPlayer: true, frames: [0, 3], rot: 0.0, squashY: 0.17, alphaScale: 1.62, sizeMult: 1.32
+          });
+          S.spawnDirectionalSparks(p.x + p.facing * 204, p.y, 134, p.facing, S.getSlashColor(false), 6, 350);
           KAEL.AUDIO.swing(1.22, false);
           S.hitEnemiesInBox({
-            frontMin: -20, frontMax: 228, rangeZ: 74, minZ: 0, maxZ: 205,
+            frontMin: -18, frontMax: 226, rangeZ: 74, minZ: 0, maxZ: 205,
             dmg: 18, kbX: 30, addFissure: 1,
             pullToX: p.x + p.facing * 112, pullToY: p.y, pullStrength: 0.36,
             hitstop: 4, shake: 5, zoom: 1.020, tag: '1H_LUNGE_3'
@@ -133,20 +142,22 @@
         }
       };
     } else {
-      // Rising 1H Slash Finisher (한손 올려베기 — keeps target ready for D follow-up!)
-      p.stateTimer = 0.28; p.stateTotal = 0.28;
-      p.vx = p.facing * 320; p.vy = Input.moveY * 80;
-      KAEL.AUDIO.swing(1.04, true);
+      // High-to-Forward Wide Finisher Slash (frame 40 -> 38; flipY=-1 sweeps DOWN-FORWARD onto blade tip +196!)
+      p.stateTimer = 0.27; p.stateTotal = 0.27;
+      p.vx = hasMoveX ? p.facing * 270 : 0;
+      p.vy = hasMoveY ? Input.moveY * 80 : 0;
       p.pendingHit = {
-        delay: 0.056, fired: false,
+        delay: 0.050, fired: false,
         onActive: function () {
-          S.addTipTrail(p.x, p.y, p.facing, [66, 46], [174, 122], [130, 212], { width: 10.5, dur: 0.16, alpha: 0.48, outerCol: '#7cdcc8', coreCol: '#f0fffb' });
-          S.spawnCombatLight(p.x + p.facing * 130, p.y, 162, 'slashLight');
-          S.spawnDirectionalSparks(p.x + p.facing * 132, p.y, 165, p.facing, '#8ef5e4', 5, 260);
+          S.addCrescentSlash(p.x + p.facing * 142, p.y, 146, p.facing, 132, 0.95, -0.95, null, 24, 0.16, {
+            exactPos: true, followPlayer: true, frames: [0, 1, 3], rot: 0.14, squashY: 0.72, alphaScale: 1.44, sizeMult: 1.24
+          });
+          S.spawnDirectionalSparks(p.x + p.facing * 176, p.y, 144, p.facing, S.getSlashColor(true), 7, 290);
+          KAEL.AUDIO.swing(1.04, true);
           S.hitEnemiesInBox({
-            frontMin: -28, frontMax: 214, rangeZ: 84, minZ: 0, maxZ: 225,
+            frontMin: -24, frontMax: 214, rangeZ: 84, minZ: 0, maxZ: 225,
             dmg: 22, kbX: 95, launchZ: 300, addFissure: 1,
-            hitstop: 5, shake: 6, heavy: true, zoom: 1.028, tag: '1H_UP_4'
+            hitstop: 5, shake: 6, heavy: true, zoom: 1.028, tag: '1H_FIN_4'
           });
         }
       };
@@ -170,14 +181,16 @@
 
     const col1 = '#f2dfc0';
     const colH = '#ffdc8a';
+    const hasMoveX = Math.abs(Input.moveX) > 0.15;
+    const hasMoveY = Math.abs(Input.moveY) > 0.15;
     if (p.heavyKind === 'heavy1') {
       p.stateTimer = 0.36; p.stateTotal = 0.36;
-      p.vx = p.facing * 290; p.vy = Input.moveY * 70;
+      p.vx = hasMoveX ? p.facing * 240 : 0;
+      p.vy = hasMoveY ? Input.moveY * 70 : 0;
       p.pendingHit = {
         delay: 0.135, fired: false,
         onActive: function () {
-          S.addTipTrail(p.x, p.y, p.facing, [68, 158], [212, 114], [108, 72], { width: 10.5, dur: 0.18, alpha: 0.44, outerCol: '#d8b878', coreCol: '#fff4dc' });
-          S.addCrescentSlash(p.x + p.facing * 124, p.y, 106, p.facing, 150, -0.45, 0.45, col1, 30, 0.22, { exactPos: true, rot: 0.12, squashY: 0.72, alphaScale: 0.85 });
+          S.addCrescentSlash(p.x + p.facing * 134, p.y, 108, p.facing, 150, -0.45, 0.45, col1, 30, 0.22, { exactPos: true, followPlayer: true, rot: 0.12, squashY: 0.72, alphaScale: 0.88 });
           KAEL.AUDIO.swing(0.78, true);
           S.spawnCombatLight(p.x + p.facing * 110, p.y, 104, 'slashHeavy');
           S.hitEnemiesInBox({
@@ -190,14 +203,14 @@
       };
     } else if (p.heavyKind === 'heavy2') {
       p.stateTimer = 0.38; p.stateTotal = 0.38;
-      p.vx = p.facing * 275; p.vy = Input.moveY * 65;
+      p.vx = hasMoveX ? p.facing * 230 : 0;
+      p.vy = hasMoveY ? Input.moveY * 65 : 0;
       KAEL.AUDIO.swing(0.72, true);
       p.pendingHit = {
         delay: 0.125, fired: false,
         onActive: function () {
           const cx = p.x + p.facing * 94;
-          S.addTipTrail(p.x, p.y, p.facing, [32, 218], [218, 156], [124, 54], { width: 11.5, dur: 0.20, alpha: 0.46, outerCol: '#e0b86c', coreCol: '#fff6de' });
-          S.addCrescentSlash(p.x + p.facing * 132, p.y, 100, p.facing, 158, -1.55, 1.38, colH, 30, 0.22, { exactPos: true, rot: 0.30, squashY: 0.88, alphaScale: 0.90 });
+          S.addCrescentSlash(p.x + p.facing * 138, p.y, 102, p.facing, 158, 1.45, -1.45, colH, 30, 0.22, { exactPos: true, followPlayer: true, rot: 0.24, squashY: 0.88, alphaScale: 0.92 });
           KAEL.AUDIO.slam();
           S.spawnCombatLight(cx, p.y, 32, 'explosion');
           S.spawnStoneDebris(cx, p.y, 7);
@@ -212,15 +225,14 @@
     } else if (p.heavyKind === 'heavy_fin_slam') {
       // Derivative X-X-D: 1H -> 2H Overhead Fissure-Detonating Slam
       p.stateTimer = 0.37; p.stateTotal = 0.37;
-      p.vx = p.facing * 290; p.vz = 220; p.z = Math.max(p.z, 2);
+      p.vx = hasMoveX ? p.facing * 240 : 0; p.vz = 220; p.z = Math.max(p.z, 2);
       KAEL.AUDIO.swing(0.70, true);
       S.addFloat(p.x, p.y, 140, '파생 · 양손 강참', '#f0c86e', false, 'status');
       p.pendingHit = {
         delay: 0.120, fired: false,
         onActive: function () {
           const cx = p.x + p.facing * 94;
-          S.addTipTrail(p.x, p.y, p.facing, [30, 222], [224, 158], [126, 52], { width: 12.0, dur: 0.20, alpha: 0.48, outerCol: '#e6bd6e', coreCol: '#fff6de' });
-          S.addCrescentSlash(p.x + p.facing * 134, p.y, 100, p.facing, 162, -1.60, 1.42, colH, 32, 0.22, { exactPos: true, rot: 0.30, squashY: 0.88, alphaScale: 0.92 });
+          S.addCrescentSlash(p.x + p.facing * 140, p.y, 102, p.facing, 162, 1.50, -1.50, colH, 32, 0.22, { exactPos: true, followPlayer: true, rot: 0.24, squashY: 0.88, alphaScale: 0.94 });
           KAEL.AUDIO.slam();
           S.spawnCombatLight(cx, p.y, 30, 'explosion');
           S.spawnStoneDebris(cx, p.y, 7);
@@ -236,16 +248,16 @@
     } else {
       // Derivative X-X-X-D: 1H -> 2H Full-Swing Wide Detonation Sweep
       p.stateTimer = 0.38; p.stateTotal = 0.38;
-      p.vx = p.facing * 315; p.vy = Input.moveY * 65;
+      p.vx = hasMoveX ? p.facing * 260 : 0;
+      p.vy = hasMoveY ? Input.moveY * 65 : 0;
       KAEL.AUDIO.swing(0.74, true);
       S.addFloat(p.x, p.y, 140, '파생 · 양손 대횡베기', '#f0c86e', false, 'status');
       p.pendingHit = {
         delay: 0.105, fired: false,
         onActive: function () {
-          S.addTipTrail(p.x, p.y, p.facing, [64, 162], [222, 118], [116, 70], { width: 11.5, dur: 0.19, alpha: 0.46, outerCol: '#e6bd6e', coreCol: '#fff6de' });
-          S.addCrescentSlash(p.x + p.facing * 134, p.y, 118, p.facing, 160, -1.42, 1.34, colH, 32, 0.22, { exactPos: true, rot: 0.10, squashY: 0.74, alphaScale: 0.92 });
+          S.addCrescentSlash(p.x + p.facing * 140, p.y, 118, p.facing, 160, -1.42, 1.34, colH, 32, 0.22, { exactPos: true, followPlayer: true, rot: 0.10, squashY: 0.74, alphaScale: 0.94 });
           S.spawnCombatLight(p.x + p.facing * 124, p.y, 112, 'slashHeavy');
-          S.spawnDirectionalSparks(p.x + p.facing * 128, p.y, 112, p.facing, '#ffe082', 9, 320);
+          S.spawnDirectionalSparks(p.x + p.facing * 128, p.y, 112, p.facing, S.getSlashColor(true), 9, 320);
           S.hitEnemiesInBox({
             frontMin: -125, frontMax: 252, rangeZ: 102, minZ: 0, maxZ: 220,
             dmg: 40, kbX: 235, launchZ: 340, detonateFissure: true,

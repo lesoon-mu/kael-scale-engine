@@ -673,61 +673,7 @@
         .fill(col).stroke({ width: 1.2, color: 0x16100c });
     }
 
-    // Subtle Organic Blade-Tip Trajectory Ribbons (Predicted 3-pt Bezier arc of 1H/2H sword tips)
-    if (G.tipTrails && G.tipTrails.length > 0) {
-      const steps = 16;
-      for (const tr of G.tipTrails) {
-        const prog = Math.max(0, Math.min(1, 1 - tr.life / Math.max(0.01, tr.maxLife)));
-        const t1 = Math.min(1.0, 0.24 + prog * 3.1);
-        const t0 = Math.pow(prog, 1.32) * 0.92;
-        if (t1 - t0 < 0.04) continue;
-        const fade = prog < 0.65 ? 1.0 : Math.max(0, (1 - prog) / 0.35);
-        const ox = (tr.followPlayer && G.player) ? (tr.x + (G.player.x - tr.basePx) * 0.55) : tr.x;
-        const oy = (tr.followPlayer && G.player) ? (tr.y + (G.player.y - tr.basePy) * 0.55) : tr.y;
-        const f = tr.facing;
-        const p0x = ox + f * tr.p0[0], p0y = oy - tr.p0[1];
-        const p1x = ox + f * tr.p1[0], p1y = oy - tr.p1[1];
-        const p2x = ox + f * tr.p2[0], p2y = oy - tr.p2[1];
-
-        const pts = [];
-        for (let s = 0; s <= steps; s++) {
-          const u = s / steps;
-          const t = t0 + (t1 - t0) * u;
-          const mt = 1 - t;
-          const x = mt * mt * p0x + 2 * mt * t * p1x + t * t * p2x;
-          const y = mt * mt * p0y + 2 * mt * t * p1y + t * t * p2y;
-          const dtx = 2 * mt * (p1x - p0x) + 2 * t * (p2x - p1x);
-          const dty = 2 * mt * (p1y - p0y) + 2 * t * (p2y - p1y);
-          const dlen = Math.max(0.001, Math.hypot(dtx, dty));
-          const nx = -dty / dlen, ny = dtx / dlen;
-          const taper = Math.pow(Math.sin(u * Math.PI), 0.72) * (0.32 + 0.68 * Math.pow(u, 0.62));
-          pts.push({ x, y, nx, ny, taper });
-        }
-
-        const wBase = tr.width * (1.0 - prog * 0.34);
-        const outerPoly = [];
-        for (let s = 0; s <= steps; s++) {
-          const hw = wBase * pts[s].taper;
-          outerPoly.push(pts[s].x + pts[s].nx * hw, pts[s].y + pts[s].ny * hw);
-        }
-        for (let s = steps; s >= 0; s--) {
-          const hw = wBase * pts[s].taper;
-          outerPoly.push(pts[s].x - pts[s].nx * hw, pts[s].y - pts[s].ny * hw);
-        }
-        particleGfx.poly(outerPoly).fill({ color: hexToNum(tr.outerCol), alpha: tr.alpha * fade * 0.54 });
-
-        const corePoly = [];
-        for (let s = 0; s <= steps; s++) {
-          const hw = wBase * 0.32 * pts[s].taper;
-          corePoly.push(pts[s].x + pts[s].nx * hw, pts[s].y + pts[s].ny * hw);
-        }
-        for (let s = steps; s >= 0; s--) {
-          const hw = wBase * 0.32 * pts[s].taper;
-          corePoly.push(pts[s].x - pts[s].nx * hw, pts[s].y - pts[s].ny * hw);
-        }
-        particleGfx.poly(corePoly).fill({ color: hexToNum(tr.coreCol), alpha: tr.alpha * fade * 0.92 });
-      }
-    }
+    // Vector tipTrails removed: all sword arcs unified onto hand-drawn A+C brush flipbooks (vfx_slash_*)!
 
     // Tapered Steel Spark Shards
     for (const pt of G.particles) {
@@ -916,30 +862,32 @@
       sp.alpha = Math.min(0.96, (rf.life / rf.maxLife) * 1.5);
     }
 
-    // A+C 2x2 Flipbook Crescent Slashes (Blade-tip aligned outside the sword; Light vs Heavy scale contrast)
+    // A+C 2x2 Flipbook Crescent Slashes (Unified hand-drawn brush VFX for ALL 1H/2H/Skill swings, palette-synced!)
     const pal = KAEL.DATA_VFX.getActivePalette();
     for (const sl of G.slashes) {
       const prog = Math.max(0, Math.min(1, 1 - sl.life / sl.maxLife));
-      const seq = [0, 1, 1, 2, 3];
+      const opts = sl.opts || null;
+      const seq = (opts && opts.frames) ? opts.frames : [0, 1, 1, 2, 3];
       const fIdx = seq[Math.min(seq.length - 1, Math.floor(prog * seq.length))];
       const cells = TEX.vfx[sl.sheetKey || pal.slashKey] || TEX.vfx.slash_arben;
       const sp = acquireTempSprite(frontVfxLayer);
       sp.texture = cells[fIdx];
       sp.anchor.set(0.5, 0.5);
-      const opts = sl.opts || null;
       const midAng = (sl.angleStart + sl.angleEnd) * 0.5;
       const flipY = sl.angleEnd < sl.angleStart ? -1 : 1;
       const isHeavyArc = (sl.thick || 20) >= 28;
       const mult = (isHeavyArc ? 1.56 : 1.24) * ((opts && opts.sizeMult) || 1.0);
       const sz = Math.max(110, sl.radius * mult + sl.thick * 0.85);
       const squashY = (opts && opts.squashY != null) ? opts.squashY : 0.88;
-      sp.x = sl.x + (opts && opts.exactPos ? 0 : sl.facing * (sl.radius * 0.14));
-      sp.y = sl.y - sl.z;
+      const followX = (opts && opts.followPlayer && G.player) ? (G.player.x - (sl.basePx || sl.x)) * 0.72 : 0;
+      const followY = (opts && opts.followPlayer && G.player) ? (G.player.y - (sl.basePy || sl.y)) * 0.72 : 0;
+      sp.x = sl.x + followX + (opts && opts.exactPos ? 0 : sl.facing * (sl.radius * 0.14));
+      sp.y = sl.y + followY - sl.z;
       const rotBase = (opts && opts.rot != null) ? opts.rot : (midAng * 0.55);
       sp.rotation = sl.facing * rotBase;
       sp.scale.set((sz / 320) * sl.facing, ((sz * squashY) / 320) * flipY);
-      const baseA = (isHeavyArc ? 0.56 : 0.42) * ((opts && opts.alphaScale != null) ? opts.alphaScale : 1.0);
-      sp.alpha = prog > 0.72 ? Math.max(0, (1 - prog) / 0.28) * baseA : baseA;
+      const baseA = Math.min(0.92, (isHeavyArc ? 0.62 : 0.44) * ((opts && opts.alphaScale != null) ? opts.alphaScale : 1.0));
+      sp.alpha = prog > 0.68 ? Math.max(0, (1 - prog) / 0.32) * baseA : baseA;
     }
 
     // Drawn Artwork Flipbook Projectiles (Crescent Wave & Giant Wheel — replaces geometric arc stroke)
