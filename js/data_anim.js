@@ -58,7 +58,10 @@
   };
 
   const BG_ASSETS = {
-    arben: 'assets/bg/arben.webp'
+    arben: 'assets/bg/arben.webp',
+    iron: 'assets/bg/stage2_iron.webp',
+    forest: 'assets/bg/stage3_forest.webp',
+    harbor: 'assets/bg/stage4_harbor.webp'
   };
 
   // Frozen v0.6.0 Legacy Sprite & Hurtbox Metrics (1:1 Combat Ground Truth)

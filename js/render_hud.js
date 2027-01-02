@@ -210,8 +210,8 @@
         infoLines.push({ txt: comboPartB, col: '#d4c4ac' });
       }
 
-      const lineH = infoLines.length >= 3 ? (compact ? 16 : 18) : (compact ? 19 : 21);
-      const boxH = Math.min(stH, Math.max(46, infoLines.length * lineH + 16));
+      const lineH = infoLines.length >= 3 ? (compact ? 15 : 16) : (compact ? 17 : 19);
+      const boxH = Math.min(54, Math.max(42, infoLines.length * lineH + 12));
       ctx.fillStyle = 'rgba(13, 9, 7, 0.88)';
       ctx.strokeStyle = p.counterBuff > 0 ? '#ffe575' : 'rgba(201, 155, 86, 0.72)';
       ctx.lineWidth = 1.6;
@@ -226,41 +226,113 @@
       }
     }
 
-    // 1C) Boss HP Bar (Cleanly below Top-Center Info Box or Top-Right Menu, Never Overlapping)
-    const liveBoss = G.enemies.find((e) => e.isBoss && e.state !== 'dead');
-    if (liveBoss) {
-      const bbW = compact ? Math.min(310, W - 28) : 410;
-      const bbH = 48;
+    // 1C) Stacked Multi-Boss HP Bars + High-Readability Status Pills + Poise/Forced-Wakeup Gauge
+    const liveBosses = G.enemies.filter((e) => e.isBoss && e.state !== 'dead');
+    if (liveBosses.length > 0) {
+      const multi = liveBosses.length >= 2;
+      const bbW = compact ? Math.min(316, W - 28) : (multi ? 380 : 420);
+      const bbH = multi ? 54 : 64;
+      const bbGap = 7;
       const bbX = G.training ? (W - bbW) * 0.5 : (W - bbW - 12);
-      const bbY = G.training ? (topY + stH + 10) : 54;
-      ctx.save();
-      ctx.fillStyle = 'rgba(15, 9, 8, 0.92)';
-      ctx.strokeStyle = (liveBoss.phase || 1) >= 2 ? '#ff8b4a' : '#c99b56';
-      ctx.lineWidth = 2.0;
-      ctx.beginPath(); ctx.roundRect(bbX, bbY, bbW, bbH, 8); ctx.fill(); ctx.stroke();
+      const baseBbY = G.training ? (G.comboTrial && G.comboTrial.active ? (topY + stH + 86) : (topY + stH + 10)) : 70;
+      for (let bi = 0; bi < Math.min(3, liveBosses.length); bi++) {
+        const liveBoss = liveBosses[bi];
+        const bbY = baseBbY + bi * (bbH + bbGap);
+        const bossActive = !(G.training && G.trainDummyStop);
+        const isInvuln = bossActive && (liveBoss.invuln || 0) > 0;
+        const isBroken = bossActive && liveBoss.shieldBroken > 0;
+        const isWakeSA = bossActive && !isInvuln && !isBroken && (liveBoss.wakeupArmor || 0) > 0;
+        const isAtkSA = bossActive && !isInvuln && !isBroken && (liveBoss.state === 'windup' || liveBoss.state === 'atk');
+        const isSA = isWakeSA || isAtkSA;
 
-      const pIm = PIMG[liveBoss.portrait || liveBoss.type];
-      const pOff = pIm && pIm.complete ? 40 : 0;
-      if (pIm && pIm.complete) {
         ctx.save();
-        ctx.beginPath(); ctx.roundRect(bbX + 5, bbY + 5, 34, 38, 5); ctx.clip();
-        ctx.drawImage(pIm, bbX + 5, bbY + 5, 34, 38);
+        ctx.fillStyle = 'rgba(15, 9, 8, 0.94)';
+        ctx.strokeStyle = isInvuln ? '#eef8ff' : (isBroken ? '#ff5c48' : (isSA ? '#ffa834' : ((liveBoss.phase || 1) >= 2 ? '#e85d38' : '#c99b56')));
+        ctx.lineWidth = (isSA || isInvuln || isBroken) ? 2.6 : 2.0;
+        ctx.beginPath(); ctx.roundRect(bbX, bbY, bbW, bbH, 8); ctx.fill(); ctx.stroke();
+
+        const pIm = PIMG[liveBoss.portrait || liveBoss.type];
+        const pW = multi ? 34 : 42, pH = multi ? 42 : 50;
+        const pOff = pIm && pIm.complete ? (pW + 7) : 0;
+        if (pIm && pIm.complete) {
+          ctx.save();
+          ctx.beginPath(); ctx.roundRect(bbX + 6, bbY + 6, pW, pH, 5); ctx.clip();
+          ctx.drawImage(pIm, bbX + 6, bbY + 6, pW, pH);
+          ctx.restore();
+          ctx.strokeStyle = isSA ? '#ffa834' : 'rgba(217,167,86,0.55)'; ctx.lineWidth = 1.4;
+          ctx.beginPath(); ctx.roundRect(bbX + 6, bbY + 6, pW, pH, 5); ctx.stroke();
+        }
+        const tx = bbX + 10 + pOff;
+        const barW = bbW - pOff - 19;
+
+        // Top Row: Boss Name + Colored Status Pill + HP Text
+        ctx.textAlign = 'left';
+        ctx.font = (multi ? '700 12px ' : '700 13.5px ') + FONT_SERIF;
+        const nameTxt = liveBoss.name.split(' · ')[0] + ((liveBoss.phase || 1) >= 2 ? ' [2P]' : '');
+        drawHudText(nameTxt, tx, bbY + (multi ? 16 : 19), '#f7e1b5', 2.6);
+
+        // Distinct High-Contrast Status Pill right next to Boss Name
+        let pillTxt = '', pillBg = '', pillFg = '#120a04';
+        if (isInvuln) { pillTxt = '기상 무적'; pillBg = '#eaf6ff'; pillFg = '#101824'; }
+        else if (isBroken) { pillTxt = '방어 파훼 ' + liveBoss.shieldBroken.toFixed(1) + 's'; pillBg = '#ff5442'; pillFg = '#fff8f2'; }
+        else if (isWakeSA) { pillTxt = '반격 슈퍼아머 ' + liveBoss.wakeupArmor.toFixed(1) + 's'; pillBg = '#ffa834'; pillFg = '#180c02'; }
+        else if (isAtkSA) { pillTxt = '슈퍼아머'; pillBg = '#f09b2c'; pillFg = '#180c02'; }
+        else if (liveBoss.hasShield && liveBoss.shieldBroken <= 0) { pillTxt = '정면 방패'; pillBg = '#5c9de0'; pillFg = '#f4faff'; }
+        if (pillTxt) {
+          const nw = ctx.measureText(nameTxt).width;
+          ctx.font = '800 10.5px ' + FONT_SANS;
+          const pw = ctx.measureText(pillTxt).width + 12;
+          const px = tx + nw + 7, py = bbY + (multi ? 5 : 7);
+          ctx.fillStyle = pillBg;
+          ctx.beginPath(); ctx.roundRect(px, py, pw, 15, 4); ctx.fill();
+          ctx.fillStyle = pillFg;
+          ctx.fillText(pillTxt, px + 6, py + 11.5);
+        }
+
+        ctx.textAlign = 'right';
+        ctx.font = (multi ? '700 11px ' : '700 12px ') + FONT_SANS;
+        drawHudText(Math.max(0, Math.ceil(liveBoss.hp)) + ' / ' + liveBoss.maxHp, bbX + bbW - 9, bbY + (multi ? 16 : 19), '#ffd8a8', 2.5);
+
+        // Middle Row: Boss HP Bar
+        const barY = bbY + (multi ? 22 : 25);
+        const barH = multi ? 12 : 14;
+        ctx.fillStyle = '#180d0b'; ctx.fillRect(tx, barY, barW, barH);
+        const br = Math.max(0, liveBoss.hp / Math.max(1, liveBoss.maxHp));
+        ctx.fillStyle = (liveBoss.phase || 1) >= 2 ? '#e04828' : '#b82a34';
+        ctx.fillRect(tx + 1.5, barY + 1.5, (barW - 3) * br, barH - 3);
+
+        // Bottom Row: Boss Forced-Wakeup Resistance / Armor State Bar
+        const subY = barY + barH + 4;
+        const subH = multi ? 11 : 13;
+        ctx.fillStyle = '#120b09'; ctx.fillRect(tx, subY, barW, subH);
+        let subR = 0, subCol = '#d8a84e', subLbl = '기상 저항 0%';
+        if (!bossActive) {
+          subR = 0; subCol = '#5c7c76'; subLbl = '허수아비 정지 중 (AI 전투 ON 시 보스 기믹 활성)';
+        } else if (isInvuln) {
+          subR = Math.min(1, liveBoss.invuln / 0.78); subCol = '#e6f5ff'; subLbl = '강제 기상 무적 — 회피/패링 대비';
+        } else if (isBroken) {
+          subR = Math.min(1, liveBoss.shieldBroken / 5.5); subCol = '#ff5844'; subLbl = '방어 파훼 · 피해 +25% (' + liveBoss.shieldBroken.toFixed(1) + 's)';
+        } else if (isWakeSA) {
+          subR = Math.min(1, liveBoss.wakeupArmor / (liveBoss.wakeupArmorMax || 2.6)); subCol = '#ffa834'; subLbl = '반격 슈퍼아머 (패링·3중첩 기폭으로 파훼)';
+        } else {
+          const hR = (liveBoss.comboHits || 0) / Math.max(1, liveBoss.wakeupHitCap || 9);
+          const dR = (liveBoss.comboDmg || 0) / Math.max(1, liveBoss.wakeupDmgCap || liveBoss.maxHp * 0.16);
+          subR = Math.max(0, Math.min(1, Math.max(hR, dR)));
+          subCol = subR >= 0.72 ? (Math.floor(G.time * 12) % 2 ? '#ff6c38' : '#ffb844') : '#d4a64a';
+          subLbl = subR >= 0.72 ? ('강제 기상 임박! ' + Math.round(subR * 100) + '%') : ('강제 기상 저항 ' + Math.round(subR * 100) + '%');
+        }
+        ctx.fillStyle = subCol;
+        ctx.fillRect(tx + 1, subY + 1, (barW - 2) * subR, subH - 2);
+        ctx.textAlign = 'left';
+        ctx.font = '700 9.5px ' + FONT_SANS;
+        drawHudText(subLbl, tx + 5, subY + subH - 2.5, '#fff6e4', 2.2);
         ctx.restore();
       }
-      const tx = bbX + 9 + pOff;
-      const barW = bbW - pOff - 18;
-      ctx.textAlign = 'left';
-      ctx.font = '700 13px ' + FONT_SERIF;
-      drawHudText(liveBoss.name + ((liveBoss.phase || 1) >= 2 ? ' [2P]' : ''), tx, bbY + 19, '#f7e1b5', 2.8);
-      ctx.textAlign = 'right';
-      ctx.font = '700 12px ' + FONT_SANS;
-      drawHudText(Math.max(0, Math.ceil(liveBoss.hp)) + ' / ' + liveBoss.maxHp, bbX + bbW - 9, bbY + 19, '#ffd8a8', 2.6);
+    }
 
-      ctx.fillStyle = '#180d0b'; ctx.fillRect(tx, bbY + 26, barW, 13);
-      const br = Math.max(0, liveBoss.hp / Math.max(1, liveBoss.maxHp));
-      ctx.fillStyle = (liveBoss.phase || 1) >= 2 ? '#e04828' : '#b82a34';
-      ctx.fillRect(tx + 1.5, bbY + 27.5, (barW - 3) * br, 10);
-      ctx.restore();
+    // 1D) Training Combo Trial Live Step Tracker
+    if (G.training && G.comboTrial && G.comboTrial.active) {
+      drawComboTrialHUD(G, W, topY + stH + 8);
     }
 
     // 2) Combo Counter (Right Side)
@@ -451,9 +523,154 @@
     }
   }
 
+  function getComboStepKeyLabel(step) {
+    const KB = KAEL.INPUT.KEYBIND;
+    const BUILD = KAEL.DATA_SKILLS.BUILD;
+    if (step.type === 'atk1' || step.type === 'atk2' || step.type === 'atk3') return KB.kbLabel(KB.kb.attack);
+    if (step.type === 'heavy') return KB.kbLabel(KB.kb.heavy);
+    if (step.type === 'parry') return KB.kbLabel(KB.kb.guard);
+    if (step.type === 'awakening') return KB.kbLabel(KB.kb.awakening);
+    if (step.type === 'skill' && step.skillId) {
+      const idx = BUILD.slots.indexOf(step.skillId);
+      if (idx >= 0) return KB.kbLabel(KB.kb[KAEL.INPUT.SLOT_ACTIONS[idx]]);
+    }
+    return '?';
+  }
+
+  function drawComboTrialHUD(G, W, baseY) {
+    const list = KAEL.DATA_STAGE1.COMBO_TRIALS || [];
+    const tr = list[G.comboTrial.idx];
+    if (!tr) return;
+    const cleared = G.comboTrial.clearBanner > 0;
+    const boxW = Math.min(720, W - 28);
+    const boxH = 72;
+    const bx = (W - boxW) * 0.5;
+    const by = baseY;
+
+    ctx.save();
+    ctx.fillStyle = cleared ? 'rgba(34, 24, 10, 0.94)' : 'rgba(12, 10, 8, 0.90)';
+    ctx.strokeStyle = cleared ? '#ffe582' : 'rgba(111, 214, 196, 0.78)';
+    ctx.lineWidth = cleared ? 2.6 : 1.8;
+    ctx.beginPath(); ctx.roundRect(bx, by, boxW, boxH, 9); ctx.fill(); ctx.stroke();
+
+    // Header row: Tier pill + Trial Name + Clear Count
+    const tierCol = tr.tier === '초보' ? '#58c9a8' : (tr.tier === '중급' ? '#e6b25c' : '#e66858');
+    ctx.fillStyle = tierCol;
+    ctx.beginPath(); ctx.roundRect(bx + 10, by + 7, 38, 17, 4); ctx.fill();
+    ctx.fillStyle = '#100c08';
+    ctx.font = '800 11px ' + FONT_SANS;
+    ctx.textAlign = 'center';
+    ctx.fillText(tr.tier, bx + 29, by + 19.5);
+
+    ctx.textAlign = 'left';
+    ctx.font = '700 13px ' + FONT_SERIF;
+    drawHudText('트라이얼 ' + (G.comboTrial.idx + 1) + '/' + list.length + ' · ' + tr.name, bx + 56, by + 20, '#f7e5be', 2.4);
+
+    ctx.textAlign = 'right';
+    ctx.font = '700 12px ' + FONT_SANS;
+    drawHudText(cleared ? '★ COMBO CLEAR! ★' : ('완료 ' + (G.comboTrial.clears || 0) + '회'), bx + boxW - 12, by + 20, cleared ? '#ffe878' : '#8ef2de', 2.4);
+
+    // Step pills row
+    const steps = tr.steps || [];
+    const pillGap = 16;
+    ctx.font = '700 11.5px ' + FONT_SANS;
+    const items = steps.map((st) => {
+      const txt = '[' + getComboStepKeyLabel(st) + '] ' + st.label;
+      return { txt, w: Math.max(76, ctx.measureText(txt).width + 18) };
+    });
+    const totalW = items.reduce((acc, it) => acc + it.w, 0) + Math.max(0, items.length - 1) * pillGap;
+    const scaleX = totalW > (boxW - 24) ? ((boxW - 24) / totalW) : 1;
+    let curX = bx + (boxW - totalW * scaleX) * 0.5;
+    const pillY = by + 31;
+    const pillH = 26;
+
+    for (let i = 0; i < items.length; i++) {
+      const pw = items[i].w * scaleX;
+      const done = cleared || i < G.comboTrial.step;
+      const active = !cleared && i === G.comboTrial.step;
+      ctx.fillStyle = done ? 'rgba(217, 167, 86, 0.34)' : (active ? 'rgba(72, 184, 160, 0.30)' : 'rgba(24, 19, 15, 0.90)');
+      ctx.strokeStyle = done ? '#ffe285' : (active ? '#8af5e2' : '#4a3c2e');
+      ctx.lineWidth = active ? 2.2 : 1.4;
+      ctx.beginPath(); ctx.roundRect(curX, pillY, pw, pillH, 6); ctx.fill(); ctx.stroke();
+
+      ctx.textAlign = 'center';
+      ctx.font = (scaleX < 0.85 ? '700 10px ' : '700 11.5px ') + FONT_SANS;
+      ctx.fillStyle = done ? '#fff2b8' : (active ? '#ffffff' : '#b8a894');
+      ctx.fillText((done ? '✓ ' : '') + items[i].txt, curX + pw * 0.5, pillY + 17);
+
+      if (i < items.length - 1) {
+        ctx.fillStyle = done ? '#f0c86e' : '#7a6a58';
+        ctx.font = '700 12px ' + FONT_SANS;
+        ctx.fillText('→', curX + pw + (pillGap * scaleX) * 0.5, pillY + 17);
+      }
+      curX += pw + pillGap * scaleX;
+    }
+
+    // Subtle 1-line guide at bottom
+    ctx.textAlign = 'center';
+    ctx.font = '600 10.5px ' + FONT_SANS;
+    ctx.fillStyle = '#c8b69e';
+    ctx.fillText(tr.desc, bx + boxW * 0.5, by + boxH - 4.5);
+    ctx.restore();
+  }
+
+  function drawChapterTransition(G) {
+    const ct = G.chapterTransition;
+    if (!ct) return;
+    const W = G.viewW, H = G.viewH;
+    const elapsed = ct.maxTime - ct.timer;
+    let alpha = 1;
+    if (elapsed < 0.25) alpha = elapsed / 0.25;
+    else if (ct.timer < 0.48) alpha = Math.max(0, ct.timer / 0.48);
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(5, 4, 3, ' + (0.94 * alpha).toFixed(3) + ')';
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.globalAlpha = alpha;
+    const cy = H * 0.48;
+
+    // Gold framing rules
+    const lineW = Math.min(460, W * 0.62);
+    ctx.strokeStyle = 'rgba(217, 167, 86, 0.72)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(W * 0.5 - lineW * 0.5, cy - 58);
+    ctx.lineTo(W * 0.5 + lineW * 0.5, cy - 58);
+    ctx.moveTo(W * 0.5 - lineW * 0.42, cy + 54);
+    ctx.lineTo(W * 0.5 + lineW * 0.42, cy + 54);
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.font = '700 15px ' + FONT_DISPLAY;
+    drawHudText(ct.roman || 'CHAPTER', W * 0.5, cy - 30, '#d9a756', 3.5);
+
+    ctx.font = '700 34px ' + FONT_SERIF;
+    drawHudText(ct.title || '', W * 0.5, cy + 12, '#fff2cf', 5.0);
+
+    if (ct.subtitle) {
+      ctx.font = '600 15.5px ' + FONT_SERIF;
+      drawHudText(ct.subtitle, W * 0.5, cy + 42, '#d8c8b0', 3.0);
+    }
+    if (ct.weatherLabel) {
+      ctx.font = '700 12px ' + FONT_SANS;
+      drawHudText('환경 · ' + ct.weatherLabel, W * 0.5, cy + 82, '#8de6d4', 2.6);
+    }
+    if (elapsed > 0.45) {
+      ctx.font = '600 12px ' + FONT_SANS;
+      ctx.fillStyle = 'rgba(214, 198, 174, 0.75)';
+      ctx.fillText('Enter / Space 로 바로 진행', W * 0.5, H - 32);
+    }
+    ctx.restore();
+  }
+
   function render(G) {
     if (!ctx || !hudCanvas) return;
     ctx.clearRect(0, 0, hudCanvas.width, hudCanvas.height);
+    if (G.mode === 'transition' && G.chapterTransition) {
+      drawChapterTransition(G);
+      return;
+    }
     if (!G.player) return;
     if (G.mode === 'play') {
       drawFloatingDamageAndDebug(G);

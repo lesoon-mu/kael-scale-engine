@@ -287,15 +287,33 @@
       '<tr><th>스킬 1 · 2 (자유)</th><td><b>' + KB.shortCombo('skillA') + '</b> ' + s[0].name + ' · <b>' + KB.shortCombo('skillY') + '</b> ' + s[1].name + '</td></tr>' +
       '<tr><th>스킬 3 · 4 / 각성</th><td><b>' + KB.shortCombo('skillR1') + '</b> ' + s[2].name + ' · <b>' + KB.shortCombo('skillR2') + '</b> ' + s[3].name + ' · 각성 <b>' + KB.shortCombo('awakening') + '</b> ' + aDef.name + '</td></tr>';
 
+    if (el('titleMiniHint')) {
+      el('titleMiniHint').textContent = '↑↓ 메뉴 · ←→ 난이도 · Enter 선택 · 전투: ' + KB.shortCombo('attack') + ' 약공 / ' + KB.shortCombo('heavy') + ' 강공 / ' + KB.shortCombo('guard') + ' 패링 / ' + KB.shortCombo('dodge') + ' 회피';
+    }
+
     if (skipHoldTimer <= 0) { updateSkipLabel('btnDialogueSkip', 0); updateSkipLabel('btnChronSkip', 0); }
   }
 
   function syncDifficultyUI() {
     const diff = KAEL.DATA_STAGE1.getActiveDifficulty();
-    document.querySelectorAll('.diff-btn').forEach(function (b) {
-      b.classList.toggle('on', b.dataset.diff === diff.id);
-    });
-    if (el('titleDiffDesc')) el('titleDiffDesc').textContent = '[' + diff.name + '] ' + diff.desc;
+    const BUILD = KAEL.DATA_SKILLS.BUILD;
+    const runNum = (BUILD.clearCount || 0) + 1;
+    const atkPct = Math.round(((BUILD.getRunAtkMult ? BUILD.getRunAtkMult() : 1) - 1) * 100);
+    const awPct = Math.round(((BUILD.getRunAwakeMult ? BUILD.getRunAwakeMult() : 1) - 1) * 100);
+    if (el('titleDiffName')) {
+      el('titleDiffName').textContent = diff.name;
+      el('titleDiffName').classList.toggle('hard', diff.id === 'captain' || diff.id === 'lonewolf');
+    }
+    if (el('titleDiffDesc')) {
+      const ngTxt = runNum > 1 ? ('  |  ' + runNum + '회차 (공격 +' + atkPct + '% · 각성수급 +' + awPct + '%)') : '';
+      el('titleDiffDesc').textContent = diff.desc + ngTxt;
+    }
+    if (el('titleVerText')) {
+      el('titleVerText').textContent = 'v0.8 · ARDEL CHRONICLE · ' + runNum + '회차 · SP ' + BUILD.sp;
+    }
+    if (el('titleSkillSub')) {
+      el('titleSkillSub').textContent = 'SP ' + BUILD.sp + ' · 신속(한손) / 파쇄(양손)';
+    }
     if (el('btnPauseDiff')) el('btnPauseDiff').textContent = '난이도: ' + diff.name;
   }
 
@@ -317,10 +335,26 @@
     el('btnTrainGfxQ').classList.toggle('on', qual.id !== 'low');
   }
 
+  let modalStack = [];
+
+  function isSubModal(mode) {
+    return mode === 'skilltree' || mode === 'keybind' || mode === 'save' || mode === 'settings';
+  }
+
+  function pushModal(nextMode) {
+    const G = KAEL.SIM.state;
+    if (!isSubModal(G.mode)) {
+      G.prevMode = G.mode;
+      modalStack = [];
+    } else if (G.mode !== nextMode) {
+      modalStack.push(G.mode);
+    }
+  }
+
   function openSkillTree() {
     const G = KAEL.SIM.state;
     if (G.mode === 'skilltree') { closeCustomModal(); return; }
-    G.prevMode = G.mode === 'keybind' ? G.prevMode : G.mode;
+    pushModal('skilltree');
     KAEL.INPUT.KEYBIND.listening = null;
     closeAllOverlays();
     G.mode = 'skilltree';
@@ -332,7 +366,7 @@
   function openKeybind() {
     const G = KAEL.SIM.state;
     if (G.mode === 'keybind') { closeCustomModal(); return; }
-    G.prevMode = G.mode === 'skilltree' ? G.prevMode : G.mode;
+    pushModal('keybind');
     KAEL.INPUT.KEYBIND.listening = null;
     closeAllOverlays();
     G.mode = 'keybind';
@@ -341,18 +375,238 @@
     KAEL.AUDIO.ui();
   }
 
+  function syncSaveUI() {
+    if (!KAEL.SAVE) return;
+    const store = KAEL.SAVE.loadStore();
+    const contBtn = el('btnTitleContinue');
+    if (contBtn) {
+      document.querySelectorAll('.title-vmenu .tmenu-item').forEach(function (b) { b.classList.remove('sel'); });
+      if (store.auto) {
+        contBtn.style.display = '';
+        if (el('titleContinueSub')) {
+          el('titleContinueSub').textContent = store.auto.stageName + ' · ' + store.auto.difficultyName;
+        }
+        contBtn.classList.add('sel');
+      } else {
+        contBtn.style.display = 'none';
+        if (el('btnStartGame')) el('btnStartGame').classList.add('sel');
+      }
+    }
+    if (el('saveEndingCount')) {
+      el('saveEndingCount').textContent = '발견 엔딩: ' + (store.endingsSeen ? store.endingsSeen.length : 0) + ' / 5';
+    }
+  }
+
+  function openSaveModal() {
+    const G = KAEL.SIM.state;
+    if (G.mode === 'save') { closeCustomModal(); return; }
+    pushModal('save');
+    KAEL.INPUT.KEYBIND.listening = null;
+    closeAllOverlays();
+    G.mode = 'save';
+    renderSaveSlots();
+    el('saveOverlay').classList.add('open');
+    KAEL.INPUT.Input.clearBuffer();
+    KAEL.AUDIO.ui();
+  }
+
+  function renderSaveSlots() {
+    if (!KAEL.SAVE) return;
+    const G = KAEL.SIM.state;
+    const store = KAEL.SAVE.loadStore();
+    syncSaveUI();
+    const canManualSave = !!(G.player && !G.training && G.prevMode !== 'title');
+    if (el('saveGuideText')) {
+      el('saveGuideText').innerHTML = canManualSave
+        ? '자동저장은 <b>챕터 진입·클리어 시</b> 자동 갱신됩니다. 아래 수동 슬롯 1~3에 현재 챕터 진행(저울·은화·스킬·회차)을 저장하거나 불러올 수 있습니다.'
+        : '타이틀 또는 연습장에서는 <b>불러오기</b>만 가능합니다. 수동 저장은 캠페인 진행 중 일시정지/정산 메뉴에서 사용할 수 있습니다.';
+    }
+
+    const wrap = el('saveList');
+    if (!wrap) return;
+    wrap.innerHTML = '';
+
+    const entries = [
+      { kind: 'auto', idx: -1, label: '자동저장 · 챕터 체크포인트', snap: store.auto },
+      { kind: 'manual', idx: 0, label: '수동 저장 슬롯 1', snap: store.slots[0] },
+      { kind: 'manual', idx: 1, label: '수동 저장 슬롯 2', snap: store.slots[1] },
+      { kind: 'manual', idx: 2, label: '수동 저장 슬롯 3', snap: store.slots[2] }
+    ];
+
+    for (const ent of entries) {
+      const row = document.createElement('div');
+      row.className = 'save-row' + (ent.kind === 'auto' ? ' auto-slot' : '');
+      const s = ent.snap;
+      const runNum = s && s.build ? ((s.build.clearCount || 0) + 1) : 1;
+      const infoTxt = s
+        ? (s.stageName + ' · ' + s.difficultyName + ' · ' + runNum + '회차')
+        : '비어 있는 슬롯';
+      const subTxt = s
+        ? ('저울 ' + (s.alignment >= 0 ? '+' : '') + s.alignment + ' · 은화 ' + s.silver + ' · 흉터 ' + s.scars + ' · SP ' + (s.build ? s.build.sp : 0) + ' · ' + s.savedStr)
+        : (ent.kind === 'auto' ? '캠페인 챕터에 진입하면 자동으로 기록됩니다.' : '캠페인 중 [저장] 버튼으로 기록할 수 있습니다.');
+
+      let btnsHtml = '';
+      if (ent.kind === 'manual' && canManualSave) {
+        btnsHtml += '<button type="button" class="gbtn pri" data-sact="save">저장</button>';
+      }
+      if (s) {
+        btnsHtml += '<button type="button" class="gbtn cyan" data-sact="load">불러오기</button>';
+        if (ent.kind === 'manual') {
+          btnsHtml += '<button type="button" class="gbtn close-red" data-sact="del">삭제</button>';
+        }
+      }
+      row.innerHTML = '<div class="save-meta"><div class="save-title">' + ent.label + '</div><div class="save-info">' + infoTxt + '</div><div class="save-sub">' + subTxt + '</div></div><div class="save-actions">' + btnsHtml + '</div>';
+
+      row.querySelectorAll('button').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          const act = btn.dataset.sact;
+          if (act === 'save') {
+            if (KAEL.SAVE.saveManual(ent.idx)) {
+              KAEL.AUDIO.parry();
+              renderSaveSlots();
+              toast('수동 저장 슬롯 ' + (ent.idx + 1) + '에 저장 완료');
+            }
+          } else if (act === 'load') {
+            KAEL.AUDIO.unlock();
+            KAEL.AUDIO.parry();
+            if (KAEL.SAVE.loadSlot(ent.kind, ent.idx)) {
+              toast((ent.kind === 'auto' ? '자동저장' : ('슬롯 ' + (ent.idx + 1))) + ' 불러오기 완료');
+            }
+          } else if (act === 'del') {
+            KAEL.SAVE.deleteManual(ent.idx);
+            KAEL.AUDIO.ui();
+            renderSaveSlots();
+            toast('수동 저장 슬롯 ' + (ent.idx + 1) + ' 삭제 완료');
+          }
+        });
+      });
+      wrap.appendChild(row);
+    }
+  }
+
+  function openSettingsModal() {
+    const G = KAEL.SIM.state;
+    if (G.mode === 'settings') { closeCustomModal(); return; }
+    pushModal('settings');
+    KAEL.INPUT.KEYBIND.listening = null;
+    closeAllOverlays();
+    G.mode = 'settings';
+    syncControls();
+    syncVisualLabels();
+    if (el('btnTitleSfx')) el('btnTitleSfx').textContent = '효과음: ' + (KAEL.AUDIO.sfxOn ? 'ON' : 'OFF');
+    if (el('btnTitleBgm')) el('btnTitleBgm').textContent = '전투 BGM: ' + (KAEL.AUDIO.bgmOn ? 'ON' : 'OFF');
+    if (el('btnTitleRain')) el('btnTitleRain').textContent = '빗소리: ' + (KAEL.AUDIO.rainOn ? 'ON' : 'OFF');
+    el('settingsOverlay').classList.add('open');
+    KAEL.INPUT.Input.clearBuffer();
+    KAEL.AUDIO.ui();
+  }
+
   function closeCustomModal() {
     const G = KAEL.SIM.state;
     KAEL.INPUT.KEYBIND.listening = null;
     closeAllOverlays();
-    const back = (G.prevMode && G.prevMode !== 'skilltree' && G.prevMode !== 'keybind') ? G.prevMode : (G.player ? 'play' : 'title');
+    if (modalStack.length > 0) {
+      const parentModal = modalStack.pop();
+      G.mode = parentModal;
+      if (parentModal === 'settings') { syncControls(); syncVisualLabels(); el('settingsOverlay').classList.add('open'); }
+      else if (parentModal === 'skilltree') { renderSkillTree(); el('skillTreeOverlay').classList.add('open'); }
+      else if (parentModal === 'save') { renderSaveSlots(); el('saveOverlay').classList.add('open'); }
+      else if (parentModal === 'keybind') { renderKeybind(); el('keybindOverlay').classList.add('open'); }
+      KAEL.INPUT.Input.clearBuffer();
+      KAEL.AUDIO.ui();
+      return;
+    }
+    const back = (G.prevMode && !isSubModal(G.prevMode)) ? G.prevMode : (G.player ? 'play' : 'title');
     G.mode = back;
-    if (back === 'title') el('titleOverlay').classList.add('open');
+    if (back === 'title') { syncSaveUI(); syncDifficultyUI(); el('titleOverlay').classList.add('open'); }
     else if (back === 'pause') el('pauseOverlay').classList.add('open');
     else if (back === 'result') el('resultOverlay').classList.add('open');
+    else if (back === 'camp') { renderCamp(); el('campOverlay').classList.add('open'); }
     KAEL.INPUT.Input.clearBuffer();
     syncControls();
     KAEL.AUDIO.ui();
+  }
+
+  function openCampModal(nextStageNum) {
+    const G = KAEL.SIM.state;
+    const nxt = Math.max(2, Math.min(4, nextStageNum || ((G.stage || 1) + 1)));
+    G.campNextStage = nxt;
+    modalStack = [];
+    closeAllOverlays();
+    G.mode = 'camp';
+    renderCamp();
+    el('campOverlay').classList.add('open');
+    KAEL.INPUT.Input.clearBuffer();
+    KAEL.AUDIO.chronicle();
+  }
+
+  function renderCamp() {
+    const G = KAEL.SIM.state;
+    const BUILD = KAEL.DATA_SKILLS.BUILD;
+    const SDB = KAEL.DATA_SKILLS.SKILL_DB;
+    const KB = KAEL.INPUT.KEYBIND;
+    const nxtNum = Math.max(2, Math.min(4, G.campNextStage || 2));
+    const prevCfg = KAEL.DATA_STAGE1.CAMPAIGN_STAGES[nxtNum - 1] || KAEL.DATA_STAGE1.CAMPAIGN_STAGES[1];
+    const nextCfg = KAEL.DATA_STAGE1.CAMPAIGN_STAGES[nxtNum] || KAEL.DATA_STAGE1.CAMPAIGN_STAGES[2];
+    const bgSrc = (KAEL.DATA_ANIM.BG_ASSETS && KAEL.DATA_ANIM.BG_ASSETS[nextCfg.bgKey]) || KAEL.DATA_ANIM.BG_ASSETS.arben;
+
+    if (el('imgCampNextBg')) el('imgCampNextBg').src = bgSrc;
+    if (el('campNextRoman')) el('campNextRoman').textContent = 'CAMP INTERMISSION · ' + (nextCfg.chapterRoman || ('CHAPTER ' + nxtNum)) + ' 출정 준비';
+    if (el('campNextTitle')) el('campNextTitle').textContent = nextCfg.title;
+    if (el('campNextSub')) el('campNextSub').textContent = (nextCfg.subtitle || '') + '  ·  환경: ' + (nextCfg.weatherLabel || '');
+    if (el('campSpBadge')) el('campSpBadge').textContent = '보유 SP: ' + BUILD.sp + ' · Stage ' + (BUILD.maxStageReached || nxtNum) + ' 해방';
+
+    const rew = G.lastStageReward;
+    const newList = (rew && rew.newlyUnlocked && rew.newlyUnlocked.length) ? rew.newlyUnlocked.join(' · ') : nextCfg.unlockTierNote;
+    if (el('campUnlockBar')) {
+      el('campUnlockBar').textContent = '신규 해방 및 보상: ' + newList + ' (보유 SP ' + BUILD.sp + ' — 아래 추천 편성 선택 또는 [스킬트리 직접 조정])';
+    }
+    if (el('campTipBox')) {
+      el('campTipBox').textContent = '전술 브리핑: ' + (prevCfg.campTip || nextCfg.unlockTierNote || '장착 스킬과 A/B 특성을 정비하고 다음 챕터로 출정하세요.');
+    }
+
+    const pGrid = el('campPresetGrid');
+    if (pGrid) {
+      pGrid.innerHTML = '';
+      for (const pr of (KAEL.DATA_SKILLS.BUILD_PRESETS || [])) {
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'camp-preset-card';
+        const previewNames = pr.slots.map(function (sid, i) {
+          if (BUILD.isUnlocked(sid)) return SDB[sid] ? SDB[sid].name : sid;
+          const fb = (pr.fallbackSlots && pr.fallbackSlots[i]) || sid;
+          return (SDB[fb] ? SDB[fb].name : fb) + '(대체)';
+        }).join(' · ');
+        card.innerHTML = '<span class="camp-preset-tier">' + (pr.tier || pr.tag) + '</span>' +
+          '<span class="camp-preset-name">' + pr.name + '</span>' +
+          '<span class="camp-preset-desc">' + pr.desc + '</span>' +
+          '<span class="camp-preset-skills">' + previewNames + '</span>';
+        card.addEventListener('click', function () {
+          const res = BUILD.applyPreset(pr.id, { allowSubstitute: true });
+          if (res.ok) {
+            KAEL.AUDIO.parry();
+            renderCamp();
+            const subNote = res.substituted.length > 0 ? ' (미해금 슬롯은 현재 해금 스킬로 자동 보완)' : '';
+            toast(pr.name + ' 적용 완료' + subNote);
+          }
+        });
+        pGrid.appendChild(card);
+      }
+    }
+
+    if (el('campCurSlots')) {
+      const slotTxt = BUILD.slots.map(function (sid, i) {
+        const def = SDB[sid];
+        const key = KB.kbLabel(KB.kb[KAEL.INPUT.SLOT_ACTIONS[i]]);
+        return '[' + key + '] ' + (def ? def.name : sid) + '(' + BUILD.getPerk(sid) + ')';
+      }).join('  ·  ');
+      const aDef = KAEL.DATA_SKILLS.AWAKE_DB[BUILD.awakeId] || KAEL.DATA_SKILLS.AWAKE_DB.awake_moon;
+      el('campCurSlots').innerHTML = '<b>현재 편성:</b> ' + slotTxt + '  |  <b>각성:</b> ' + aDef.name;
+    }
+
+    if (el('btnCampDepart')) {
+      el('btnCampDepart').textContent = (nextCfg.chapterRoman || ('STAGE ' + nxtNum)) + ' · ' + nextCfg.shortName + ' 출정 →';
+    }
   }
 
   function renderSkillTree() {
@@ -360,7 +614,10 @@
     const SDB = KAEL.DATA_SKILLS.SKILL_DB;
     const KB = KAEL.INPUT.KEYBIND;
     const allOpen = KAEL.SIM.state.training || BUILD.freeUnlock;
-    el('stSpBadge').textContent = allOpen ? '전체 해금 (자유 편성)' : ('SP: ' + BUILD.sp);
+    const runNum = (BUILD.clearCount || 0) + 1;
+    el('stSpBadge').textContent = allOpen
+      ? ('전체 해금 (' + runNum + '회차 자유 편성)')
+      : ('SP: ' + BUILD.sp + ' · ' + runNum + '회차 · Stage ' + (BUILD.maxStageReached || 1));
     el('btnStFreeUnlock').textContent = BUILD.freeUnlock ? '자유 테스트: ON' : '전체 해금';
 
     const sBar = el('stSlotsBar');
@@ -404,7 +661,28 @@
 
     const equipTarget = stSelectedSlot;
     const listWrap = el('stMainList');
-    listWrap.innerHTML = '<div class="st-branches" id="stBranches"></div>';
+    const presets = KAEL.DATA_SKILLS.BUILD_PRESETS || [];
+    let presetHtml = '<div class="st-presets"><span class="st-pre-lbl">원클릭 추천 조합:</span>';
+    for (const pr of presets) {
+      presetHtml += '<button type="button" class="st-pre-btn" data-preset="' + pr.id + '" title="' + pr.desc + '"><b>' + pr.name + '</b> <span>' + pr.tag + '</span></button>';
+    }
+    presetHtml += '</div>';
+    listWrap.innerHTML = presetHtml + '<div class="st-branches" id="stBranches"></div>';
+    listWrap.querySelectorAll('.st-pre-btn').forEach(function (pb) {
+      pb.addEventListener('click', function () {
+        const res = BUILD.applyPreset(pb.dataset.preset, { allowSubstitute: true });
+        if (!res.ok) {
+          KAEL.AUDIO.hurt();
+          toast('프리셋 적용 실패');
+          return;
+        }
+        KAEL.AUDIO.parry();
+        renderSkillTree();
+        const subNote = res.substituted && res.substituted.length > 0 ? ' (상위 미해금 슬롯은 해금 스킬로 보완)' : '';
+        toast(res.preset.name + ' 적용 완료' + subNote);
+      });
+    });
+
     const wrap = el('stBranches');
     for (const br of KAEL.DATA_SKILLS.SKILL_BRANCHES) {
       const col = document.createElement('div');
@@ -416,16 +694,22 @@
         const card = document.createElement('button');
         card.type = 'button';
         card.className = 'sk-card' + (unlocked ? '' : ' locked') + (eqIdx >= 0 ? ' equipped' : '') + (eqIdx === stSelectedSlot ? ' in-target' : '');
+        const stageTag = (sk.unlockStage || 1) > 1 ? ('S' + sk.unlockStage + ' 해방 / SP ' + sk.spCost) : ('SP ' + sk.spCost + ' 해금');
         const bTxt = !unlocked
-          ? ('SP ' + sk.spCost + ' 해금')
+          ? stageTag
           : (eqIdx === equipTarget ? ('슬롯' + (equipTarget + 1) + ' 장착 중') : (eqIdx >= 0 ? ('슬롯' + (eqIdx + 1) + '↔' + (equipTarget + 1) + ' 교환') : ('슬롯' + (equipTarget + 1) + ' 장착')));
         const bCls = unlocked ? '' : 'lock';
+        const tagsHtml = (sk.tags || []).map((tg) => '<span class="sk-tag ' + br.id + '">' + tg + '</span>').join('');
+        const usageHtml = sk.usage ? ('<div class="sk-usage">▶ ' + sk.usage + '</div>') : '';
         card.innerHTML = '<img class="sk-card-icon" src="' + KAEL.DATA_ANIM.SKL_ICONS[sk.id] + '" alt="' + sk.name + '" />' +
           '<div class="sk-card-body"><div class="sk-top"><span class="sk-name" style="color:' + sk.color + '">' + sk.name + '<span class="sk-en">' + sk.en + '</span></span>' +
-          '<span class="sk-badge ' + bCls + '">' + bTxt + '</span></div><div class="sk-desc">' + sk.desc + '</div></div>';
+          '<span class="sk-badge ' + bCls + '">' + bTxt + '</span></div>' +
+          (tagsHtml ? ('<div class="sk-tags">' + tagsHtml + '</div>') : '') +
+          usageHtml +
+          '<div class="sk-desc">' + sk.desc + '</div></div>';
         card.addEventListener('click', function () {
           if (!unlocked) {
-            if (BUILD.sp < sk.spCost) { KAEL.AUDIO.hurt(); toast('SP가 부족합니다. 우상단 [전체 해금]으로 즉시 테스트할 수 있습니다.'); return; }
+            if (BUILD.sp < sk.spCost) { KAEL.AUDIO.hurt(); toast('Stage ' + (sk.unlockStage || 2) + ' 도달 시 자동 해방 · 또는 SP ' + sk.spCost + ' / [전체 해금]으로 즉시 사용'); return; }
             BUILD.sp -= sk.spCost; BUILD.unlocked.push(sk.id);
           }
           stSelectedSlot = equipTarget;
@@ -439,14 +723,23 @@
       // Selectable Awakening Card at bottom of each Dual Tree (Swift -> 적월 일섬, Breaker -> 천강 양단)
       if (br.awakeId && KAEL.DATA_SKILLS.AWAKE_DB[br.awakeId]) {
         const aw = KAEL.DATA_SKILLS.AWAKE_DB[br.awakeId];
+        const awUnlocked = BUILD.isAwakeUnlocked ? BUILD.isAwakeUnlocked(aw.id) : true;
         const isEqAw = BUILD.awakeId === aw.id;
         const awCard = document.createElement('button');
         awCard.type = 'button';
-        awCard.className = 'sk-card' + (isEqAw ? ' equipped in-target' : '');
+        awCard.className = 'sk-card' + (awUnlocked ? '' : ' locked') + (isEqAw ? ' equipped in-target' : '');
+        const awBadge = !awUnlocked ? ('Stage ' + (aw.unlockStage || 4) + ' 해방') : (isEqAw ? '장착 중' : '각성 선택');
         awCard.innerHTML = '<img class="sk-card-icon" src="' + KAEL.DATA_ANIM.SKL_ICONS[aw.id] + '" alt="' + aw.name + '" />' +
           '<div class="sk-card-body"><div class="sk-top"><span class="sk-name" style="color:' + aw.color + '">[각성] ' + aw.name + '<span class="sk-en">' + aw.en + '</span></span>' +
-          '<span class="sk-badge ' + (isEqAw ? 'fixed' : '') + '">' + (isEqAw ? '장착 중' : '각성 선택') + '</span></div><div class="sk-desc">' + aw.desc + '</div></div>';
+          '<span class="sk-badge ' + (!awUnlocked ? 'lock' : (isEqAw ? 'fixed' : '')) + '">' + awBadge + '</span></div>' +
+          '<div class="sk-usage">▶ ' + aw.role + '</div>' +
+          '<div class="sk-desc">' + aw.desc + '</div></div>';
         awCard.addEventListener('click', function () {
+          if (!awUnlocked) {
+            KAEL.AUDIO.hurt();
+            toast(aw.name + '은 Stage ' + (aw.unlockStage || 4) + ' 도달 또는 [전체 해금] 시 선택할 수 있습니다.');
+            return;
+          }
           BUILD.awakeId = aw.id; BUILD.save();
           KAEL.AUDIO.parry(); syncControls(); renderSkillTree();
           toast('각성 오의 변경: ' + aw.name);
@@ -486,10 +779,11 @@
     }
   }
 
-  const TRAIN_PRESETS = ['mobs', 'silas', 'rohan', 'markus', 'darius', 'corbin'];
+  const TRAIN_PRESETS = ['mobs', 'silas', 'rohan', 'markus', 'darius', 'corbin', 'duo_s3', 'duo_s4'];
   const TRAIN_PRESET_LABELS = {
     mobs: '잡졸 4종', silas: '보스: 실라스', rohan: '보스: 로한',
-    markus: '보스: 마르쿠스', darius: '보스: 다리우스', corbin: '보스: 코르빈'
+    markus: '보스: 마르쿠스', darius: '보스: 다리우스', corbin: '보스: 코르빈',
+    duo_s3: '듀오: 다리우스+실라스', duo_s4: '듀오: 로한+코르빈'
   };
   let choiceCallback = null;
 
@@ -514,11 +808,58 @@
     KAEL.AUDIO.chronicle();
   }
 
+  const TRAIN_BG_CYCLE = [
+    { key: 'arben', weather: 'rain', label: '아르벤(비)' },
+    { key: 'iron', weather: 'snow', label: '철등산(눈)' },
+    { key: 'forest', weather: 'mist', label: '벨문숲(안개)' },
+    { key: 'harbor', weather: 'storm', label: '왕도항구(폭풍)' }
+  ];
+
+  function syncTrainingButtons() {
+    const G = KAEL.SIM.state;
+    const trOn = !!(G.comboTrial && G.comboTrial.active);
+    if (el('btnTrainComboMode')) {
+      el('btnTrainComboMode').classList.toggle('on', trOn);
+      el('btnTrainComboMode').textContent = trOn ? '콤보 수련: ON' : '콤보 수련: OFF';
+    }
+    if (el('btnTrainComboNext')) el('btnTrainComboNext').style.display = trOn ? '' : 'none';
+    if (el('btnTrainComboReset')) el('btnTrainComboReset').style.display = trOn ? '' : 'none';
+    if (el('btnTrainAiStop')) {
+      el('btnTrainAiStop').classList.toggle('on', G.trainDummyStop);
+      el('btnTrainAiStop').textContent = G.trainDummyStop ? '허수아비(공격중지): ON' : '적 AI 전투: ON';
+    }
+    if (el('btnTrainPreset')) {
+      el('btnTrainPreset').textContent = '대상: ' + (TRAIN_PRESET_LABELS[G.trainPreset || 'mobs'] || G.trainPreset);
+    }
+    if (el('btnTrainBg')) {
+      const bgInf = TRAIN_BG_CYCLE.find((b) => b.key === G.bgKey) || TRAIN_BG_CYCLE[0];
+      el('btnTrainBg').textContent = '배경: ' + bgInf.label;
+    }
+  }
+
   function stepOverlayNav(overlayId) {
     const ov = el(overlayId);
     if (!ov || !ov.classList.contains('open')) return;
     const Input = KAEL.INPUT.Input;
-    const btns = Array.from(ov.querySelectorAll('button')).filter(function (b) {
+
+    // Classic Arcade Title Navigation: Up/Down moves vertical menu, Left/Right directly cycles Difficulty!
+    if (overlayId === 'titleOverlay') {
+      if (Input.justPressed.uiLeft) {
+        const d = KAEL.DATA_STAGE1.cycleDifficulty(-1);
+        syncDifficultyUI(); KAEL.AUDIO.ui();
+        toast('난이도: ' + d.name);
+        return;
+      }
+      if (Input.justPressed.uiRight) {
+        const d = KAEL.DATA_STAGE1.cycleDifficulty(1);
+        syncDifficultyUI(); KAEL.AUDIO.ui();
+        toast('난이도: ' + d.name);
+        return;
+      }
+    }
+
+    const selector = overlayId === 'titleOverlay' ? '.title-vmenu button' : 'button';
+    const btns = Array.from(ov.querySelectorAll(selector)).filter(function (b) {
       return !b.disabled && b.offsetParent !== null && b.style.display !== 'none';
     });
     if (!btns.length) return;
@@ -532,8 +873,13 @@
       if (Input.justPressed.digit2 && btns[1]) { btns[1].click(); return; }
     }
     let delta = 0;
-    if (Input.justPressed.uiLeft || Input.justPressed.uiUp) delta = -1;
-    else if (Input.justPressed.uiRight || Input.justPressed.uiDown) delta = 1;
+    if (overlayId === 'titleOverlay') {
+      if (Input.justPressed.uiUp) delta = -1;
+      else if (Input.justPressed.uiDown) delta = 1;
+    } else {
+      if (Input.justPressed.uiLeft || Input.justPressed.uiUp) delta = -1;
+      else if (Input.justPressed.uiRight || Input.justPressed.uiDown) delta = 1;
+    }
     if (delta !== 0) {
       btns[idx].classList.remove('sel');
       idx = (idx + delta + btns.length) % btns.length;
@@ -571,7 +917,13 @@
       : '쓰러진 용병 — 다시 검을 잡을 것인가';
     el('resRankBadge').textContent = rank;
     const diff = KAEL.DATA_STAGE1.getActiveDifficulty();
+    const BUILD = KAEL.DATA_SKILLS.BUILD;
+    const rew = G.lastStageReward;
+    const rewardLine = (victory && rew)
+      ? ('<div class="stat-line"><span>클리어 보상 / 회차 숙련</span><b>SP +' + rew.bonusSp + ' (보유 ' + BUILD.sp + ' SP) · ' + ((BUILD.clearCount || 0) + 1) + '회차 (+' + Math.round(((BUILD.getRunAtkMult ? BUILD.getRunAtkMult() : 1) - 1) * 100) + '% ATK)</b></div>')
+      : '';
     el('resStats').innerHTML =
+      rewardLine +
       '<div class="stat-line"><span>난이도 / 최대 콤보</span><b>' + diff.name + ' · ' + G.maxCombo + ' HIT</b></div>' +
       '<div class="stat-line"><span>저스트 패링 / 가드 브레이크</span><b>' + G.parries + '회 / ' + G.guardBreaks + '회</b></div>' +
       '<div class="stat-line"><span>처치한 적 / 받은 피해</span><b>' + G.kills + '명 / ' + Math.round(G.dmgTaken) + ' HP</b></div>' +
@@ -581,7 +933,18 @@
       if (victory && G.stage < 4) {
         const nxt = KAEL.DATA_STAGE1.CAMPAIGN_STAGES[G.stage + 1];
         nextBtn.style.display = '';
-        nextBtn.textContent = '다음: ' + (nxt ? nxt.shortName : ('Stage ' + (G.stage + 1)));
+        nextBtn.dataset.mode = 'camp';
+        nextBtn.textContent = '야영지 정비 · ' + (nxt ? nxt.shortName : ('Stage ' + (G.stage + 1))) + ' 준비 →';
+        nextBtn.classList.add('sel');
+        el('btnResultRetry').classList.remove('sel');
+      } else if (victory && G.stage >= 4) {
+        const order = KAEL.DATA_STAGE1.DIFFICULTY_ORDER;
+        const nextDiffId = order[Math.min(order.length - 1, order.indexOf(diff.id) + 1)];
+        const nextDiff = KAEL.DATA_STAGE1.DIFFICULTY_DEFS[nextDiffId];
+        nextBtn.style.display = '';
+        nextBtn.dataset.mode = 'ngPlus';
+        nextBtn.dataset.nextDiff = nextDiffId;
+        nextBtn.textContent = ((BUILD.clearCount || 0) + 1) + '회차 시작 (' + nextDiff.name + ' 승급)';
         nextBtn.classList.add('sel');
         el('btnResultRetry').classList.remove('sel');
       } else {
@@ -590,6 +953,7 @@
         el('btnResultRetry').classList.add('sel');
       }
     }
+    syncDifficultyUI();
     el('resultOverlay').classList.add('open');
     KAEL.INPUT.Input.clearBuffer();
   }
@@ -638,7 +1002,37 @@
     const BUILD = KAEL.DATA_SKILLS.BUILD;
 
     el('btnStartGame').addEventListener('click', function () { KAEL.AUDIO.unlock(); KAEL.AUDIO.ui(); KAEL.SIM.startGame(false); });
-    el('btnStartTraining').addEventListener('click', function () { KAEL.AUDIO.unlock(); KAEL.AUDIO.ui(); KAEL.SIM.startGame(true); });
+    if (el('btnTitleContinue')) el('btnTitleContinue').addEventListener('click', function () {
+      KAEL.AUDIO.unlock(); KAEL.AUDIO.parry();
+      if (KAEL.SAVE && KAEL.SAVE.loadSlot('auto')) toast('챕터 자동저장 이어하기');
+    });
+    if (el('btnTitleSaves')) el('btnTitleSaves').addEventListener('click', openSaveModal);
+    if (el('btnTitleSettings')) el('btnTitleSettings').addEventListener('click', openSettingsModal);
+    if (el('btnSettingsClose')) el('btnSettingsClose').addEventListener('click', closeCustomModal);
+    if (el('btnPauseSaves')) el('btnPauseSaves').addEventListener('click', openSaveModal);
+    if (el('btnResultSaves')) el('btnResultSaves').addEventListener('click', openSaveModal);
+    if (el('btnSaveClose')) el('btnSaveClose').addEventListener('click', closeCustomModal);
+    if (el('btnStartComboDojo')) el('btnStartComboDojo').addEventListener('click', function () {
+      KAEL.AUDIO.unlock(); KAEL.AUDIO.parry(); KAEL.SIM.startGame(true, null, { comboDojo: true });
+    });
+    el('btnStartTraining').addEventListener('click', function () { KAEL.AUDIO.unlock(); KAEL.AUDIO.ui(); KAEL.SIM.startGame(true, null, { comboDojo: false }); });
+    if (el('btnResultSkill')) el('btnResultSkill').addEventListener('click', openSkillTree);
+    if (el('btnCampSkillTree')) el('btnCampSkillTree').addEventListener('click', openSkillTree);
+    if (el('btnCampSave')) el('btnCampSave').addEventListener('click', openSaveModal);
+    if (el('btnCampDepart')) el('btnCampDepart').addEventListener('click', function () {
+      KAEL.AUDIO.unlock(); KAEL.AUDIO.parry();
+      KAEL.SIM.enterStage(G.campNextStage || ((G.stage || 1) + 1));
+    });
+    if (el('btnDiffPrev')) el('btnDiffPrev').addEventListener('click', function () {
+      const d = KAEL.DATA_STAGE1.cycleDifficulty(-1);
+      syncDifficultyUI(); KAEL.AUDIO.ui();
+      toast('난이도: ' + d.name + ' (적 체력 ' + d.hpMult + '배)');
+    });
+    if (el('btnDiffNext')) el('btnDiffNext').addEventListener('click', function () {
+      const d = KAEL.DATA_STAGE1.cycleDifficulty(1);
+      syncDifficultyUI(); KAEL.AUDIO.ui();
+      toast('난이도: ' + d.name + ' (적 체력 ' + d.hpMult + '배)');
+    });
     [1, 2, 3, 4].forEach(function (n) {
       const tb = el('btnJumpS' + n);
       if (tb) tb.addEventListener('click', function () { KAEL.AUDIO.unlock(); KAEL.AUDIO.ui(); KAEL.SIM.startGame(false, n); });
@@ -703,9 +1097,25 @@
       if (G.mode === 'play') { G.mode = 'pause'; el('pauseOverlay').classList.add('open'); KAEL.AUDIO.ui(); }
     });
     el('btnResume').addEventListener('click', function () { closeAllOverlays(); G.mode = 'play'; KAEL.AUDIO.ui(); });
-    el('btnPauseSfx').addEventListener('click', function (e) { e.target.textContent = '효과음: ' + (KAEL.AUDIO.toggleSfx() ? 'ON' : 'OFF'); });
-    el('btnPauseBgm').addEventListener('click', function (e) { e.target.textContent = '전투 BGM: ' + (KAEL.AUDIO.toggleBgm() ? 'ON' : 'OFF'); });
-    if (el('btnPauseRain')) el('btnPauseRain').addEventListener('click', function (e) { e.target.textContent = '빗소리: ' + (KAEL.AUDIO.toggleRain() ? 'ON' : 'OFF'); });
+    const onToggleSfx = function () {
+      const txt = '효과음: ' + (KAEL.AUDIO.toggleSfx() ? 'ON' : 'OFF');
+      el('btnPauseSfx').textContent = txt; if (el('btnTitleSfx')) el('btnTitleSfx').textContent = txt;
+    };
+    const onToggleBgm = function () {
+      const txt = '전투 BGM: ' + (KAEL.AUDIO.toggleBgm() ? 'ON' : 'OFF');
+      el('btnPauseBgm').textContent = txt; if (el('btnTitleBgm')) el('btnTitleBgm').textContent = txt;
+    };
+    const onToggleRain = function () {
+      const txt = '빗소리: ' + (KAEL.AUDIO.toggleRain() ? 'ON' : 'OFF');
+      if (el('btnPauseRain')) el('btnPauseRain').textContent = txt;
+      if (el('btnTitleRain')) el('btnTitleRain').textContent = txt;
+    };
+    el('btnPauseSfx').addEventListener('click', onToggleSfx);
+    if (el('btnTitleSfx')) el('btnTitleSfx').addEventListener('click', onToggleSfx);
+    el('btnPauseBgm').addEventListener('click', onToggleBgm);
+    if (el('btnTitleBgm')) el('btnTitleBgm').addEventListener('click', onToggleBgm);
+    if (el('btnPauseRain')) el('btnPauseRain').addEventListener('click', onToggleRain);
+    if (el('btnTitleRain')) el('btnTitleRain').addEventListener('click', onToggleRain);
     el('btnPauseVib').addEventListener('click', function (e) { e.target.textContent = '진동: ' + (KAEL.AUDIO.Haptics.toggle() ? 'ON' : 'OFF'); });
 
     const toggleBox = function () {
@@ -726,17 +1136,52 @@
     });
     const goTitle = function () {
       closeAllOverlays(); G.training = false; document.body.classList.remove('training-on');
-      G.mode = 'title'; el('titleOverlay').classList.add('open'); KAEL.AUDIO.ui();
+      G.mode = 'title'; syncSaveUI(); syncDifficultyUI(); el('titleOverlay').classList.add('open'); KAEL.AUDIO.ui();
     };
     el('btnPauseTitle').addEventListener('click', goTitle);
     el('btnResultTitle').addEventListener('click', goTitle);
-    if (el('btnResultNext')) el('btnResultNext').addEventListener('click', function () {
-      KAEL.AUDIO.ui(); KAEL.SIM.enterStage((G.stage || 1) + 1);
+    if (el('btnResultNext')) el('btnResultNext').addEventListener('click', function (e) {
+      KAEL.AUDIO.ui();
+      if (e.currentTarget.dataset.mode === 'ngPlus') {
+        const nd = e.currentTarget.dataset.nextDiff;
+        if (nd) KAEL.DATA_STAGE1.setDifficulty(nd);
+        syncDifficultyUI();
+        KAEL.SIM.startGame(false, 1);
+      } else if (e.currentTarget.dataset.mode === 'camp') {
+        openCampModal((G.stage || 1) + 1);
+      } else {
+        KAEL.SIM.enterStage((G.stage || 1) + 1);
+      }
     });
     el('btnResultRetry').addEventListener('click', function () {
       KAEL.AUDIO.ui(); KAEL.SIM.enterStage(G.stage || 1, { skipIntro: true });
     });
-    el('btnResultTrain').addEventListener('click', function () { KAEL.AUDIO.ui(); KAEL.SIM.startGame(true); });
+    el('btnResultTrain').addEventListener('click', function () { KAEL.AUDIO.ui(); KAEL.SIM.startGame(true, null, { comboDojo: true }); });
+
+    if (el('btnTrainComboMode')) el('btnTrainComboMode').addEventListener('click', function () {
+      const nextOn = !(G.comboTrial && G.comboTrial.active);
+      KAEL.SIM.setComboTrialActive(nextOn);
+      KAEL.AUDIO.ui();
+      toast(nextOn ? '추천 콤보 수련 모드 ON' : '자유 연습 모드 전환');
+    });
+    if (el('btnTrainComboNext')) el('btnTrainComboNext').addEventListener('click', function () {
+      const tr = KAEL.SIM.initComboTrial((G.comboTrial.idx || 0) + 1);
+      KAEL.AUDIO.parry();
+      if (tr) toast('트라이얼 변경: [' + tr.tier + '] ' + tr.name);
+    });
+    if (el('btnTrainComboReset')) el('btnTrainComboReset').addEventListener('click', function () {
+      KAEL.SIM.initComboTrial(G.comboTrial.idx || 0);
+      KAEL.AUDIO.ui();
+      toast('현재 콤보 트라이얼 초기화');
+    });
+    if (el('btnTrainBg')) el('btnTrainBg').addEventListener('click', function () {
+      const curIdx = TRAIN_BG_CYCLE.findIndex((b) => b.key === G.bgKey);
+      const nxt = TRAIN_BG_CYCLE[(curIdx + 1) % TRAIN_BG_CYCLE.length];
+      G.bgKey = nxt.key; G.weather = nxt.weather;
+      syncTrainingButtons();
+      KAEL.AUDIO.ui();
+      toast('연습장 배경·날씨 전환: ' + nxt.label);
+    });
 
     if (el('btnTrainAiStop')) el('btnTrainAiStop').addEventListener('click', function (e) {
       G.trainDummyStop = !G.trainDummyStop;
@@ -784,10 +1229,18 @@
     el('dialogueOverlay').addEventListener('click', function (e) { if (!e.target.closest('#btnDialogueSkip') && G.mode === 'dialogue') advanceDialogue(); });
     el('btnDialogueSkip').addEventListener('click', function (e) { e.stopPropagation(); skipDialogue(); });
 
+    document.querySelectorAll('.title-vmenu .tmenu-item').forEach(function (btn) {
+      btn.addEventListener('mouseenter', function () {
+        document.querySelectorAll('.title-vmenu .tmenu-item').forEach(function (b) { b.classList.remove('sel'); });
+        btn.classList.add('sel');
+      });
+    });
+
     el('btnPauseVib').textContent = '진동: ' + (KAEL.AUDIO.Haptics.enabled ? 'ON' : 'OFF');
     syncControls();
     syncVisualLabels();
     syncDifficultyUI();
+    syncSaveUI();
   }
 
   function playEndingSequence(endingOrCode, onDone) {
@@ -806,7 +1259,7 @@
     toast, closeAllOverlays, resetSkipHold, stepSkipHold,
     openChronicle, advanceChronicle, skipChronicle,
     startDialogue, stepDialogue, advanceDialogue, skipDialogue, playEndingSequence,
-    openRouteChoice, stepOverlayNav,
+    openRouteChoice, stepOverlayNav, openSaveModal, openSettingsModal, openCampModal, syncTrainingButtons, syncSaveUI, syncDifficultyUI,
     syncControls, syncVisualLabels, renderKeybind, closeCustomModal, showSettlement,
     bindEvents
   };

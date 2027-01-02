@@ -32,6 +32,12 @@
     } else if (G.mode === 'skilltree') {
       if (Input.consume('pause') || Input.consume('dodge')) UI.closeCustomModal();
       else UI.stepOverlayNav('skillTreeOverlay');
+    } else if (G.mode === 'save') {
+      if (Input.consume('pause') || Input.consume('dodge')) UI.closeCustomModal();
+      else UI.stepOverlayNav('saveOverlay');
+    } else if (G.mode === 'settings') {
+      if (Input.consume('pause') || Input.consume('dodge')) UI.closeCustomModal();
+      else UI.stepOverlayNav('settingsOverlay');
     } else if (G.mode === 'keybind') {
       const pSt = document.getElementById('kbPadStatus');
       if (pSt) {
@@ -53,6 +59,11 @@
     } else if (G.mode === 'choice') {
       G.time += rawDt;
       UI.stepOverlayNav('choiceOverlay');
+    } else if (G.mode === 'camp') {
+      G.time += rawDt;
+      UI.stepOverlayNav('campOverlay');
+    } else if (G.mode === 'transition') {
+      KAEL.SIM.stepChapterTransition(rawDt);
     } else if (G.mode === 'result') {
       UI.stepOverlayNav('resultOverlay');
     } else if (G.mode === 'play') {

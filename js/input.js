@@ -427,7 +427,7 @@
       window.addEventListener('keydown', (e) => {
         if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab', 'Enter'].includes(e.code)) e.preventDefault();
         const mode = KAEL.SIM ? KAEL.SIM.state.mode : 'title';
-        if (e.code === 'Escape' && !KEYBIND.listening && (mode === 'skilltree' || mode === 'keybind')) {
+        if (e.code === 'Escape' && !KEYBIND.listening && (mode === 'skilltree' || mode === 'keybind' || mode === 'save' || mode === 'settings')) {
           e.preventDefault();
           if (KAEL.UI) KAEL.UI.closeCustomModal();
           return;

@@ -208,17 +208,99 @@ void main(void) {
 }
 `;
 
-  // 1-Pass GPU Fighter Filter (Replaces 512x512 CPU _tintC copies!)
+  // 1-Pass GPU Fighter Filter with True 2D Sprite Silhouette Outline & Inner Rim
+  const FIGHTER_VERT = `in vec2 aPosition;
+out vec2 vTextureCoord;
+out vec2 vTexelSize;
+out vec2 vMaxUv;
+
+uniform vec4 uInputSize;
+uniform vec4 uOutputFrame;
+uniform vec4 uOutputTexture;
+
+void main(void) {
+  vec2 pos = aPosition * uOutputFrame.zw + uOutputFrame.xy;
+  pos.x = pos.x * (2.0 / uOutputTexture.x) - 1.0;
+  pos.y = pos.y * (2.0 * uOutputTexture.z / uOutputTexture.y) - uOutputTexture.z;
+  gl_Position = vec4(pos, 0.0, 1.0);
+
+  vMaxUv = uOutputFrame.zw * uInputSize.zw;
+  vTextureCoord = aPosition * vMaxUv;
+  vTexelSize = uInputSize.zw;
+}`;
+
   const FIGHTER_FRAG = `in vec2 vTextureCoord;
+in vec2 vTexelSize;
+in vec2 vMaxUv;
 out vec4 finalColor;
 
 uniform sampler2D uTexture;
 uniform vec4 uFx;        // x: flash (0..1), y: tintAmt (0..1), z: rimAmt (0..1), w: silhouetteMode (0/1)
 uniform vec3 uTintColor;
 uniform vec3 uRimColor;
+uniform vec4 uOutline;   // rgb: silhouette aura color, a: outline strength (0..1)
+
+float sampleA(vec2 uv) {
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > vMaxUv.x || uv.y > vMaxUv.y) return 0.0;
+  return texture(uTexture, uv).a;
+}
 
 void main(void) {
   vec4 c = texture(uTexture, vTextureCoord);
+
+  // True 2D Sprite Silhouette Contour Aura (DNF/Painterly style — follows exact cloak/armor/blade edges!)
+  if (uOutline.a > 0.01 && uFx.w <= 0.5) {
+    vec2 px1 = vTexelSize * 2.2;
+    vec2 px2 = vTexelSize * 4.4;
+    float a1 = 0.0;
+    a1 = max(a1, sampleA(vTextureCoord + vec2( px1.x, 0.0)));
+    a1 = max(a1, sampleA(vTextureCoord + vec2(-px1.x, 0.0)));
+    a1 = max(a1, sampleA(vTextureCoord + vec2(0.0,  px1.y)));
+    a1 = max(a1, sampleA(vTextureCoord + vec2(0.0, -px1.y)));
+    a1 = max(a1, sampleA(vTextureCoord + vec2( px1.x * 0.72,  px1.y * 0.72)));
+    a1 = max(a1, sampleA(vTextureCoord + vec2(-px1.x * 0.72,  px1.y * 0.72)));
+    a1 = max(a1, sampleA(vTextureCoord + vec2( px1.x * 0.72, -px1.y * 0.72)));
+    a1 = max(a1, sampleA(vTextureCoord + vec2(-px1.x * 0.72, -px1.y * 0.72)));
+
+    float a2 = 0.0;
+    a2 = max(a2, sampleA(vTextureCoord + vec2( px2.x, 0.0)));
+    a2 = max(a2, sampleA(vTextureCoord + vec2(-px2.x, 0.0)));
+    a2 = max(a2, sampleA(vTextureCoord + vec2(0.0,  px2.y)));
+    a2 = max(a2, sampleA(vTextureCoord + vec2(0.0, -px2.y)));
+
+    if (c.a <= 0.08) {
+      float coreEdge = smoothstep(0.18, 0.75, a1) * 0.92;
+      float softHalo = smoothstep(0.20, 0.85, a2) * 0.36;
+      float outA = max(coreEdge, softHalo) * uOutline.a;
+      if (outA <= 0.01) {
+        finalColor = vec4(0.0);
+        return;
+      }
+      vec3 outCol = mix(uOutline.rgb * 0.75, uOutline.rgb * 1.12, coreEdge);
+      finalColor = vec4(clamp(outCol, 0.0, 1.0) * outA, outA);
+      return;
+    }
+
+    // Subtle inner edge rim wrap so contour merges organically with painterly sprite
+    float minN = 1.0;
+    minN = min(minN, sampleA(vTextureCoord + vec2( px1.x, 0.0)));
+    minN = min(minN, sampleA(vTextureCoord + vec2(-px1.x, 0.0)));
+    minN = min(minN, sampleA(vTextureCoord + vec2(0.0,  px1.y)));
+    minN = min(minN, sampleA(vTextureCoord + vec2(0.0, -px1.y)));
+    float innerRim = (1.0 - smoothstep(0.25, 0.90, minN)) * uOutline.a * 0.52;
+
+    vec3 rgb = c.rgb / c.a;
+    if (uFx.z > 0.005) {
+      float luma = dot(rgb, vec3(0.299, 0.587, 0.114));
+      rgb = mix(rgb, rgb + uRimColor * 0.38, smoothstep(0.18, 0.82, luma) * uFx.z);
+    }
+    rgb = mix(rgb, uOutline.rgb, innerRim);
+    if (uFx.y > 0.005) rgb = mix(rgb, uTintColor, uFx.y);
+    if (uFx.x > 0.005) rgb = mix(rgb, vec3(0.98, 0.95, 0.88), uFx.x);
+    finalColor = vec4(clamp(rgb, 0.0, 1.0) * c.a, c.a);
+    return;
+  }
+
   if (c.a <= 0.01) {
     finalColor = vec4(0.0);
     return;
@@ -286,10 +368,11 @@ void main(void) {
     const uGroup = new PIXI.UniformGroup({
       uFx:        { value: new Float32Array([0, 0, 0, 0]), type: 'vec4<f32>' },
       uTintColor: { value: new Float32Array([0.66, 0.33, 0.97]), type: 'vec3<f32>' },
-      uRimColor:  { value: new Float32Array([1.0, 0.72, 0.38]), type: 'vec3<f32>' }
+      uRimColor:  { value: new Float32Array([1.0, 0.72, 0.38]), type: 'vec3<f32>' },
+      uOutline:   { value: new Float32Array([1.0, 0.65, 0.18, 0.0]), type: 'vec4<f32>' }
     });
     const glProgram = PIXI.GlProgram.from({
-      vertex: PIXI.defaultFilterVert,
+      vertex: FIGHTER_VERT,
       fragment: FIGHTER_FRAG,
       name: 'kael-fighter-fx'
     });
@@ -297,7 +380,7 @@ void main(void) {
       glProgram,
       resources: { fxUniforms: uGroup }
     });
-    filter.padding = 0;
+    filter.padding = 7;
     return filter;
   }
 

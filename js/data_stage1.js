@@ -152,9 +152,18 @@
   const CAMPAIGN_STAGES = {
     1: {
       stage: 1,
+      chapterRoman: 'CHAPTER I',
       title: ZONE1_CONFIG.title,
+      subtitle: '찬 가을비 내리는 변경 도시 · 구십칠 년 전 봉인 기록 사본의 추적',
       shortName: 'Stage 1 · 아르벤의 밤',
+      bgKey: 'arben',
+      weather: 'rain',
+      weatherLabel: '가을비 · 아르벤 뒷골목',
       palette: 'arben',
+      stageHpMult: 0.90,
+      stageDmgMult: 0.90,
+      unlockTierNote: '기본 4스킬 · 적월 일섬',
+      campTip: '철등 산맥에서는 중갑 방패병과 슈퍼아머 보스 마르쿠스가 등장합니다. [단두 강참]·[사각 침투] 편성을 권장합니다.',
       worldW: ZONE1_CONFIG.worldW,
       playerX: ZONE1_CONFIG.playerX,
       playerY: ZONE1_CONFIG.playerY,
@@ -164,9 +173,18 @@
     },
     2: {
       stage: 2,
+      chapterRoman: 'CHAPTER II',
       title: 'STAGE 2 · 철등 산맥 겨울 우회로',
+      subtitle: '눈보라와 용광로 불티가 뒤섞인 채석장 · 강경파 감독관의 저지선',
       shortName: 'Stage 2 · 철등 산맥',
+      bgKey: 'iron',
+      weather: 'snow',
+      weatherLabel: '눈발 · 용광로 불티',
       palette: 'iron',
+      stageHpMult: 1.15,
+      stageDmgMult: 1.08,
+      unlockTierNote: 'Tier 2 해방: 사각 침투 · 파쇄 횡참',
+      campTip: '벨문 숲에서는 다리우스·실라스 듀오 보스가 협공합니다. [파쇄 횡참]·[초승 검파]·[지축 파쇄] 광역·견제 조합이 유효합니다.',
       worldW: 2200,
       playerX: 210,
       playerY: 555,
@@ -213,9 +231,18 @@
     },
     3: {
       stage: 3,
+      chapterRoman: 'CHAPTER III',
       title: 'STAGE 3 · 마르 지하문 & 벨문 숲',
+      subtitle: '은빛 달빛과 독안개가 깔린 고목 숲 · 두 그림자의 매복',
       shortName: 'Stage 3 · 벨문 숲',
+      bgKey: 'forest',
+      weather: 'mist',
+      weatherLabel: '숲 안개 · 달빛 낙엽',
       palette: 'forest',
+      stageHpMult: 1.38,
+      stageDmgMult: 1.18,
+      unlockTierNote: 'Tier 3 해방: 초승 검파 · 지축 파쇄 (듀오 보스전 대응)',
+      campTip: '최종 결전은 코르빈과 로한 2페이즈 연속 보스전입니다. [철벽 역타]·[철혈 연무]·[천강 양단] 해방 스킬을 반드시 확인하세요.',
       worldW: 2200,
       playerX: 210,
       playerY: 555,
@@ -261,9 +288,18 @@
     },
     4: {
       stage: 4,
+      chapterRoman: 'FINAL CHAPTER',
       title: 'STAGE 4 · 남부 항구 & 중앙 의회 대광장',
+      subtitle: '폭풍우 치는 봉쇄 항구와 백 년의 심판대 · 저울의 최종 결단',
       shortName: 'Stage 4 · 왕도 결전',
+      bgKey: 'harbor',
+      weather: 'storm',
+      weatherLabel: '폭풍우 · 원거리 번개',
       palette: 'arben',
+      stageHpMult: 1.62,
+      stageDmgMult: 1.28,
+      unlockTierNote: 'Tier 4 완전 해방: 철혈 연무 · 철벽 역타 · 천강 양단',
+      campTip: '',
       worldW: 2300,
       playerX: 210,
       playerY: 555,
@@ -342,9 +378,69 @@
     try { localStorage.setItem(LS_DIFF_KEY, id); } catch (e) {}
     return DIFFICULTY_DEFS[id];
   }
-  function cycleDifficulty() {
+  // Recommended Combo Trials for Training Dojo (Beginner / Intermediate / Expert)
+  const COMBO_TRIALS = [
+    {
+      id: 'basic_fissure', tier: '초보', name: '기본 균열 3중첩 → 양손 기폭',
+      desc: '한손 약공 3연타로 균열 3중첩을 쌓은 뒤 양손 파생 강공(D)으로 폭발시키세요.',
+      preset: 'mobs', dummyStop: true, maxAwake: false,
+      steps: [
+        { type: 'atk1', label: '약공 1타' },
+        { type: 'atk2', label: '약공 2타' },
+        { type: 'atk3', label: '약공 3타' },
+        { type: 'heavy', label: '양손 기폭' }
+      ]
+    },
+    {
+      id: 'parry_counter', tier: '초보', name: '저스트 패링 → 양손 반격',
+      desc: '적 AI가 공격하는 직전에 가드(Space)로 저스트 패링 후 양손 강공으로 응징하세요.',
+      preset: 'silas', dummyStop: false, maxAwake: false,
+      steps: [
+        { type: 'parry', label: '저스트 패링' },
+        { type: 'heavy', label: '양손 반격' }
+      ]
+    },
+    {
+      id: 'cross_cancel', tier: '중급', name: '양손 파생 → 교차 일섬 후딜 캔슬',
+      desc: '한손 2타 → 양손 파생(D) 직후 [교차 일섬]으로 후딜을 끊고 약공으로 추격하세요.',
+      preset: 'mobs', dummyStop: true, maxAwake: false, reqSkills: ['cross_draw'],
+      steps: [
+        { type: 'atk1', label: '약공 1타' },
+        { type: 'atk2', label: '약공 2타' },
+        { type: 'heavy', label: '양손 파생' },
+        { type: 'skill', skillId: 'cross_draw', label: '교차 일섬' },
+        { type: 'atk1', label: '약공 추격' }
+      ]
+    },
+    {
+      id: 'boss_break', tier: '중급', name: '보스 접근 → 단두 강참 아머 파훼',
+      desc: '[질풍 발도]로 거리를 좁힌 뒤 슈퍼아머 [단두 강참]으로 보스를 파훼하고 양손 강공 마무리.',
+      preset: 'markus', dummyStop: true, maxAwake: false, reqSkills: ['wolf_rush', 'guillotine_cleave'],
+      steps: [
+        { type: 'skill', skillId: 'wolf_rush', label: '질풍 발도' },
+        { type: 'skill', skillId: 'guillotine_cleave', label: '단두 강참' },
+        { type: 'heavy', label: '양손 마무리' }
+      ]
+    },
+    {
+      id: 'full_awakening', tier: '고수', name: '균열 3중첩 → 벽몰이 → 각성 풀버스트',
+      desc: '한손 3연타 → [쇄도 긁기] 벽몰이 → 양손 기폭 → 각성 오의로 풀콤보를 완성하세요.',
+      preset: 'rohan', dummyStop: true, maxAwake: true, reqSkills: ['ground_ripper'],
+      steps: [
+        { type: 'atk1', label: '약공 1타' },
+        { type: 'atk2', label: '약공 2타' },
+        { type: 'atk3', label: '약공 3타' },
+        { type: 'skill', skillId: 'ground_ripper', label: '쇄도 긁기' },
+        { type: 'heavy', label: '양손 기폭' },
+        { type: 'awakening', label: '각성 오의' }
+      ]
+    }
+  ];
+
+  function cycleDifficulty(dir) {
+    const step = dir === -1 ? -1 : 1;
     const idx = DIFFICULTY_ORDER.indexOf(activeDiffId);
-    return setDifficulty(DIFFICULTY_ORDER[(idx + 1) % DIFFICULTY_ORDER.length]);
+    return setDifficulty(DIFFICULTY_ORDER[(idx + step + DIFFICULTY_ORDER.length) % DIFFICULTY_ORDER.length]);
   }
 
   KAEL.DATA_STAGE1 = {
@@ -353,6 +449,7 @@
     TRAINING_CONFIG,
     ZONE1_CONFIG,
     CAMPAIGN_STAGES,
+    COMBO_TRIALS,
     DIFFICULTY_ORDER,
     DIFFICULTY_DEFS,
     getActiveDifficulty,

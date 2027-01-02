@@ -289,7 +289,7 @@
       p.invuln = Math.max(p.invuln, 0.52);
       p.vx = p.facing * 240; p.vy = 0;
       p.guardHp = Math.min(p.maxGuardHp, p.guardHp + 35);
-      p.awake = Math.min(100, p.awake + 18);
+      S.addAwake(10);
       if (p.hp < p.maxHp) {
         p.hp = Math.min(p.maxHp, p.hp + 8);
         KAEL.AUDIO.heal();
@@ -653,12 +653,14 @@
         S.spawnVfxAnim('sky', cx, p.y, 0, { frames: [1, 1, 2, 2, 3], size: 440, dur: 0.68, anchorY: 0.85, facing: p.facing, alpha: 1.0 });
         for (const e of G.enemies) {
           if (e.state === 'dead') continue;
-          const fBonus = 1 + (e.fissure || 0) * 0.15;
+          const fBonus = 1 + (e.fissure || 0) * 0.18;
           e.fissure = 0; e.fissureTimer = 0;
-          const bMult = (e.isBoss || e.hasShield) ? 1.35 : 1.0;
-          const d = Math.round(136 * bMult * fBonus * G.atkBonus);
-          e.hp -= d; e.flash = 0.30; e.hitShake = 0.24; e.vz = 620; e.vx = (e.x >= p.x ? 1 : -1) * 240; e.state = 'air';
-          if (e.hasShield || e.superArmor) e.shieldBroken = 7.0;
+          const bMult = (e.isBoss || e.hasShield) ? 1.45 : 1.0;
+          const pctBonus = Math.round((e.maxHp || 300) * (e.isBoss ? 0.16 : 0.35));
+          const d = Math.round((280 * bMult * fBonus + pctBonus) * G.atkBonus);
+          e.hp -= d; e.flash = 0.30; e.hitShake = 0.24; e.vz = e.isBoss ? 340 : 620; e.vx = (e.x >= p.x ? 1 : -1) * 220; e.state = 'air';
+          e.invuln = 0; e.wakeupArmor = 0;
+          if (e.hasShield || e.superArmor || e.isBoss) e.shieldBroken = 7.5;
           S.addCombo(5);
           S.spawnDirectionalSparks(e.x, e.y, 68, e.x >= p.x ? 1 : -1, '#9cf0ff', 14, 420);
           S.addFloat(e.x, e.y, 108, '천강 양단 · ' + d, '#88ecff', true, 'callout');
@@ -701,8 +703,9 @@
       G.shake = 8; G.speedlinesTimer = 0.14; G.speedlinesCol = step >= 7 ? 0xffe875 : 0xff4d36;
       for (const e of G.enemies) {
         if (e.state === 'dead') continue;
-        const d = Math.round(14 * G.atkBonus);
-        e.hp -= d; e.flash = 0.14; e.hitShake = 0.14; e.vz = 140; e.state = 'air';
+        const d = Math.round(22 * G.atkBonus);
+        e.hp -= d; e.flash = 0.14; e.hitShake = 0.14; e.vz = e.isBoss ? 85 : 140; e.state = 'air';
+        e.invuln = 0; e.wakeupArmor = 0;
         e.fissure = 3; e.fissureTimer = 6.5;
         S.addCombo(1);
         S.spawnDirectionalSparks(e.x, e.y, e.z + 65, fromLeft ? 1 : -1, '#ffe89c', 5, 340);
@@ -732,9 +735,11 @@
       for (const e of G.enemies) {
         if (e.state === 'dead') continue;
         e.fissure = 0; e.fissureTimer = 0;
-        const d = Math.round(82 * G.atkBonus);
-        e.hp -= d; e.flash = 0.30; e.hitShake = 0.24; e.vz = 620; e.vx = (e.x >= p.x ? 1 : -1) * 260; e.state = 'air';
-        if (e.hasShield || e.superArmor) e.shieldBroken = 6.5;
+        const pctBonus = Math.round((e.maxHp || 300) * (e.isBoss ? 0.12 : 0.28));
+        const d = Math.round((155 + pctBonus) * G.atkBonus);
+        e.hp -= d; e.flash = 0.30; e.hitShake = 0.24; e.vz = e.isBoss ? 320 : 620; e.vx = (e.x >= p.x ? 1 : -1) * 240; e.state = 'air';
+        e.invuln = 0; e.wakeupArmor = 0;
+        if (e.hasShield || e.superArmor || e.isBoss) e.shieldBroken = 7.0;
         S.addCombo(4);
         S.spawnStoneDebris(e.x, e.y, 6);
         S.spawnVfxAnim('moon', e.x, e.y, 86, { frames: [2, 2, 3], size: 280, dur: 0.48, rot: (Math.random() - 0.5) * 0.4 });
@@ -777,14 +782,31 @@
     if (Input.justPressed.guard) p.guardPressTime = G.time;
 
     if (p.state === 'down') {
-      if (p.z <= 2 && Input.consume('dodge')) {
-        p.state = 'quickstand'; p.stateTimer = 0.28; p.stateTotal = 0.28; p.invuln = 0.72; p.vx = 0; p.vz = 0;
-        KAEL.AUDIO.dodge();
-        S.addFloat(p.x, p.y, 64, '기상 회피', '#f0d68a', true, 'callout');
-        return;
+      if (p.hp > 0 && p.z <= 8) {
+        const wantDodge = Input.consume('dodge');
+        const wantAtk = !wantDodge && Input.consume('attack');
+        const wantGuard = !wantDodge && !wantAtk && Input.consume('guard');
+        if (wantDodge || wantAtk || wantGuard) {
+          p.state = 'quickstand';
+          p.stateTimer = wantDodge ? 0.24 : 0.18;
+          p.stateTotal = p.stateTimer;
+          p.invuln = Math.max(p.invuln, wantDodge ? 0.92 : 0.85);
+          p.z = 0; p.vz = 0;
+          const moveDir = Math.abs(Input.moveX) > 0.15 ? Math.sign(Input.moveX) : (wantDodge ? -p.facing : 0);
+          p.vx = wantDodge ? moveDir * 360 : moveDir * 140;
+          p.vy = Math.abs(Input.moveY) > 0.15 ? Input.moveY * 140 : 0;
+          if (wantGuard) p.guardPressTime = G.time;
+          KAEL.AUDIO.dodge();
+          S.addFloat(p.x, p.y, 68, wantDodge ? '기상 회피' : '즉시 기상', '#f0d68a', true, 'callout');
+          applyPlayerPhysics(dt);
+          return;
+        }
       }
       p.stateTimer -= dt;
-      if (p.z <= 0 && p.stateTimer <= 0 && p.hp > 0) p.state = 'idle';
+      if (p.z <= 0 && p.stateTimer <= 0 && p.hp > 0) {
+        p.state = 'idle';
+        p.invuln = Math.max(p.invuln, 0.75);
+      }
       applyPlayerPhysics(dt);
       return;
     }
@@ -1141,6 +1163,12 @@
         p.vx = (Math.abs(Input.moveX) > 0.2 ? Math.sign(Input.moveX) : -p.facing) * 630; p.vy = Input.moveY * 240;
         KAEL.AUDIO.dodge(); return;
       }
+      if (p.stateTimer < p.stateTotal * 0.55 && (Input.consume('guard') || Input.holdGuard)) {
+        p.guardPressTime = G.time; p.guardMinTimer = 0.30;
+        p.state = 'guard'; p.vx *= 0.45; p.vy = 0; p.skillPending = []; p.pendingHit = null;
+        applyPlayerPhysics(dt);
+        return;
+      }
       if (p.stateTimer < p.stateTotal * 0.45) {
         if (tryCrossDrawCancel()) return;
         for (let s = 0; s < 4; s++) {
@@ -1176,6 +1204,7 @@
       const aId = BUILD.awakeId && KAEL.DATA_SKILLS.AWAKE_DB[BUILD.awakeId] ? BUILD.awakeId : 'awake_moon';
       const isSky = aId === 'awake_guillotine';
       p.awake = 0; p.state = 'awakening'; p.awakeType = aId;
+      S.recordComboEvent('awakening');
       p.stateTimer = isSky ? 1.25 : 2.15; p.stateTotal = p.stateTimer;
       p.awakePhase = 0; p.awakeSheathed = false; p.awakeDetonated = false;
       p.skySwordSpawned = false; p.skySwordDropped = false; p.awakeMoonSpawned = false;
@@ -1208,12 +1237,17 @@
       }
     }
 
-    if (Input.holdGuard && (canAct || p.state === 'guard' || (p.state === 'atk' && p.comboStep <= 3))) {
-      if (p.state !== 'guard') p.guardPressTime = G.time;
-      p.state = 'guard'; p.vx *= 0.7; p.vy = 0; p.pendingHit = null;
+    const wantGuardTap = Input.consume('guard');
+    if (p.guardMinTimer > 0) p.guardMinTimer = Math.max(0, p.guardMinTimer - dt);
+    if ((wantGuardTap || Input.holdGuard || (p.state === 'guard' && p.guardMinTimer > 0)) && (canAct || inNormalAtk || p.state === 'guard')) {
+      if (p.state !== 'guard' || wantGuardTap) {
+        p.guardPressTime = G.time;
+        p.guardMinTimer = 0.30;
+      }
+      p.state = 'guard'; p.vx *= 0.55; p.vy = 0; p.pendingHit = null;
       applyPlayerPhysics(dt);
       return;
-    } else if (p.state === 'guard' && !Input.holdGuard) {
+    } else if (p.state === 'guard' && !Input.holdGuard && (p.guardMinTimer || 0) <= 0) {
       p.state = 'idle';
     }
 
@@ -1377,7 +1411,7 @@
           S.spawnShockDistort(midX, p.y, 88, 'shoulder');
           if (isJust) {
             p.superArmorTimer = Math.max(p.superArmorTimer, 0.44);
-            p.invuln = Math.max(p.invuln, 0.26); p.awake = Math.min(100, p.awake + 15);
+            p.invuln = Math.max(p.invuln, 0.26); S.addAwake(6.0);
             p.counterBuff = Math.max(p.counterBuff, 2.8);
             if (e.hasShield) e.shieldBroken = 4.5;
             G.hitstop = Math.max(G.hitstop, 6); G.shake = Math.max(G.shake, 9); G.camZoom = Math.max(G.camZoom, 1.05);
@@ -1385,7 +1419,7 @@
             S.addFloat(e.x, e.y, 138, '쇄도 돌파 · ' + tDmg, '#f5dc78', true, 'callout');
           } else {
             if (e.hasShield && e.shieldBroken <= 0) e.shieldBroken = 1.6;
-            p.awake = Math.min(100, p.awake + 5);
+            S.addAwake(2.0);
             G.hitstop = Math.max(G.hitstop, 4); G.shake = Math.max(G.shake, 6);
             S.addFloat(e.x, e.y, 122, '강행 돌파 · ' + tDmg, '#e8c474', true, 'status');
           }

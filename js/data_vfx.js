@@ -84,6 +84,13 @@
     ambientAlley: [0.44, 0.48, 0.58],
     ambientTraining: [0.48, 0.52, 0.62],
     ambientEclipse: [0.22, 0.14, 0.18],
+    // Per-Stage Atmospheric Lighting & Reflection Themes
+    stageThemes: {
+      arben:  { ambient: [0.44, 0.48, 0.58], lanternColor: [1.0, 0.68, 0.34], lanternIntensity: 1.08, wetStrength: 0.54 },
+      iron:   { ambient: [0.48, 0.54, 0.68], lanternColor: [1.0, 0.56, 0.24], lanternIntensity: 1.18, wetStrength: 0.28 },
+      forest: { ambient: [0.36, 0.52, 0.54], lanternColor: [0.58, 0.88, 0.84], lanternIntensity: 0.96, wetStrength: 0.34 },
+      harbor: { ambient: [0.38, 0.44, 0.58], lanternColor: [1.0, 0.58, 0.26], lanternIntensity: 1.26, wetStrength: 0.62 }
+    },
     // Subtle vignette framing around screen edges
     vignetteStrength: 0.40,
     // Alley hanging lantern layout (world parallax x = i * 320 + 180)

@@ -21,6 +21,7 @@
 
   const TEX = {
     bg: null,
+    bgs: {},       // arben, iron, forest, harbor
     sprites: {},   // key -> { nativeFacing, frames: [{ tex, meta }] }
     vfx: {},       // sheetKey -> [tex0, tex1, tex2, tex3]
     props: {},     // crate, barrel, oil, herb_cart
@@ -157,9 +158,15 @@
       resolution: 1
     });
 
-    // Load all .webp textures (background, 38 sprites, 7 A+C flipbook VFX)
+    // Load all .webp textures (4 stage backgrounds, sprites, 7 A+C flipbook VFX)
     const A = KAEL.DATA_ANIM;
-    const urls = [A.BG_ASSETS.arben];
+    const bgMap = Object.assign({
+      arben: 'assets/bg/arben.webp',
+      iron: 'assets/bg/stage2_iron.webp',
+      forest: 'assets/bg/stage3_forest.webp',
+      harbor: 'assets/bg/stage4_harbor.webp'
+    }, A.BG_ASSETS || {});
+    const urls = Object.values(bgMap);
     for (const def of Object.values(A.PIXEL_SPRITES_DEF)) {
       for (const fr of def.frames) urls.push(fr.src);
     }
@@ -177,8 +184,12 @@
 
     await PIXI.Assets.load(urls);
 
-    TEX.bg = PIXI.Assets.get(A.BG_ASSETS.arben);
-    TEX.bg.source.scaleMode = 'nearest';
+    for (const [bk, bsrc] of Object.entries(bgMap)) {
+      const bt = PIXI.Assets.get(bsrc);
+      if (bt && bt.source) bt.source.scaleMode = 'linear';
+      TEX.bgs[bk] = bt;
+    }
+    TEX.bg = TEX.bgs.arben || Object.values(TEX.bgs)[0];
 
     for (const [k, def] of Object.entries(A.PIXEL_SPRITES_DEF)) {
       TEX.sprites[k] = {
@@ -365,7 +376,10 @@
     u.uResolution[0] = G.viewW;
     u.uResolution[1] = G.viewH;
 
-    const amb = G.eclipseAlpha > 0.05 ? T.ambientEclipse : (G.training ? T.ambientTraining : T.ambientAlley);
+    const stTheme = (T.stageThemes && T.stageThemes[G.bgKey]) || (T.stageThemes && T.stageThemes.arben) || null;
+    const amb = G.eclipseAlpha > 0.05
+      ? T.ambientEclipse
+      : (stTheme ? stTheme.ambient : (G.training ? T.ambientTraining : T.ambientAlley));
     u.uAmbient[0] = amb[0]; u.uAmbient[1] = amb[1]; u.uAmbient[2] = amb[2];
     u.uFlags[0] = q.dynamicLighting ? 1 : 0;
     u.uFlags[1] = q.wetFloor ? 1 : 0;
@@ -375,7 +389,7 @@
     // Exact screen UV of road horizon (y = 442)
     const horUv = worldToScreenUv(G.camX + G.vw * 0.5, KAEL.DATA_STAGE1.WORLD.Z_MIN, G)[1];
     u.uWetParams[0] = Math.max(0.35, Math.min(0.85, horUv));
-    u.uWetParams[1] = T.wetReflectionStrength;
+    u.uWetParams[1] = stTheme ? stTheme.wetStrength : T.wetReflectionStrength;
     u.uWetParams[2] = T.wetRippleSpeed;
     u.uWetParams[3] = T.wetRippleScale;
 
@@ -426,13 +440,15 @@
       pushLight(pr.x, pr.y - 28, T.oilEmberRadius, T.oilEmberIntensity * pulse, T.oilEmberColor, 1.0);
     }
 
-    // 3) Hanging Rainy-Alley Lanterns (Parallax-locked to Arben streetlamps + organic flicker)
-    const paraBase = G.camX * 0.32; // Align lantern pools cleanly to 0.68x background lamps
+    // 3) Stage-Themed Hanging Lanterns / Braziers / Gate Torches (Parallax-locked)
+    const lampCol = stTheme ? stTheme.lanternColor : T.lanternColor;
+    const lampInt = stTheme ? stTheme.lanternIntensity : T.lanternIntensity;
+    const paraBase = G.camX * 0.32;
     const firstLamp = Math.floor((G.camX * 0.68 - 220) / T.lanternSpacing);
     for (let k = firstLamp; k <= firstLamp + 5 && count < 12; k++) {
       const lampWorldX = k * T.lanternSpacing + T.lanternOffset + paraBase;
       const flick = 0.86 + Math.sin(G.time * 8.4 + k * 2.13) * 0.09 + Math.sin(G.time * 19.7 + k * 4.7) * 0.05;
-      pushLight(lampWorldX, T.lanternY, T.lanternRadius * (0.96 + flick * 0.05), T.lanternIntensity * flick, T.lanternColor, 0.0);
+      pushLight(lampWorldX, T.lanternY, T.lanternRadius * (0.96 + flick * 0.05), lampInt * flick, lampCol, 0.0);
     }
 
     u.uLightCount = count;
@@ -539,7 +555,10 @@
       node.sprite.scale.set(flipDir * baseScale * sqX, baseScale * sqY);
     }
     node.sprite.rotation = tilt;
-    node.sprite.alpha = (isPlayer && f.invuln > 0 && Math.floor(G.time * 28) % 2 === 0) ? 0.58 : 1.0;
+    const bossInvulnFlicker = (!isPlayer && f.isBoss && (f.invuln || 0) > 0);
+    node.sprite.alpha = bossInvulnFlicker
+      ? (0.52 + 0.44 * Math.abs(Math.sin(G.time * 24)))
+      : ((isPlayer && f.invuln > 0 && Math.floor(G.time * 28) % 2 === 0) ? 0.58 : 1.0);
 
     // 1-Pass GPU Shader Uniforms: Hit-flash, Poison, and Dynamic Proximity Warm Rim-Light!
     const fu = node.fxFilter.resources.fxUniforms.uniforms;
@@ -557,50 +576,102 @@
       }
     }
     if (isPlayer && f.counterBuff > 0) { bestRim = Math.max(bestRim, 0.85); rR = 1.0; rG = 0.86; rB = 0.45; }
+    const bossCombatOn = !isPlayer && f.isBoss && f.state !== 'dead' && !(G.training && G.trainDummyStop);
+    const bossIsInvuln = bossCombatOn && (f.invuln || 0) > 0;
+    const bossIsSA = bossCombatOn && !bossIsInvuln && f.shieldBroken <= 0 && (
+      (f.wakeupArmor || 0) > 0 || f.state === 'windup' || f.state === 'atk'
+    );
+    const bossIsBroken = bossCombatOn && f.shieldBroken > 0;
+
+    // True Silhouette Outline Aura (DNF-style crisp sprite contour — zero crude ellipses/brackets!)
+    let outR = 1.0, outG = 0.68, outB = 0.22, outA = 0.0;
+    if (isPlayer) {
+      if (f.superArmorTimer > 0) {
+        outR = 1.0; outG = 0.74; outB = 0.28; outA = 0.78;
+      } else if (f.counterBuff > 0) {
+        outR = 1.0; outG = 0.88; outB = 0.48; outA = 0.55;
+      }
+    } else if (f.state !== 'dead') {
+      if (bossIsInvuln) {
+        bestRim = Math.max(bestRim, 1.05); rR = 0.92; rG = 0.96; rB = 1.0;
+        outR = 0.92; outG = 0.96; outB = 1.0;
+        outA = 0.75 + 0.20 * Math.sin(G.time * 22);
+      } else if (bossIsSA) {
+        const isWind = f.state === 'windup';
+        bestRim = Math.max(bestRim, 0.92); rR = 1.0; rG = isWind ? 0.36 : 0.62; rB = isWind ? 0.22 : 0.18;
+        outR = 1.0; outG = isWind ? 0.34 : 0.64; outB = isWind ? 0.18 : 0.16;
+        outA = 0.76 + 0.18 * Math.sin(G.time * 14);
+      } else if (bossIsBroken) {
+        bestRim = Math.max(bestRim, 0.72); rR = 0.95; rG = 0.28; rB = 0.24;
+        fu.uFx[1] = Math.max(fu.uFx[1], 0.18);
+        fu.uTintColor[0] = 0.88; fu.uTintColor[1] = 0.24; fu.uTintColor[2] = 0.20;
+      } else if (f.state === 'windup') {
+        outR = 0.96; outG = 0.26; outB = 0.22;
+        outA = 0.68 + 0.22 * Math.sin(G.time * 20);
+      } else if (f.hasShield && f.shieldBroken <= 0) {
+        outR = 0.48; outG = 0.76; outB = 0.98;
+        outA = 0.42;
+      } else if (f.poisonTimer > 0) {
+        fu.uTintColor[0] = 0.66; fu.uTintColor[1] = 0.33; fu.uTintColor[2] = 0.97;
+      }
+    }
     if (isPlayer && f.state === 'skill_guillotine' && !f.guillotineReleased) {
       const pulse = 0.65 + Math.sin(G.time * 24) * 0.20;
       if (pulse > bestRim) { bestRim = pulse; rR = 1.0; rG = f.chargeCountered ? 0.90 : 0.64; rB = f.chargeCountered ? 0.42 : 0.26; }
     } else if (isPlayer && f.state === 'skill_counter' && !f.counterTriggered) {
       const pulse = 0.68 + Math.sin(G.time * 18) * 0.14;
       if (pulse > bestRim) { bestRim = pulse; rR = 0.72; rG = 0.90; rB = 1.0; }
+      outR = 0.70; outG = 0.90; outB = 1.0; outA = 0.72;
     }
     fu.uFx[2] = Math.min(1.0, bestRim * 0.75);
     fu.uRimColor[0] = rR; fu.uRimColor[1] = rG; fu.uRimColor[2] = rB;
+    fu.uOutline[0] = outR; fu.uOutline[1] = outG; fu.uOutline[2] = outB; fu.uOutline[3] = outA;
 
-    // Guard / Parry A+C Flipbook Shield (Strictly for Guard & Just Parry — NOT Iron Riposte)
+    // Guard / Parry A+C Flipbook Shield (Bright gold flash during active 0.36s Just Parry window!)
     node.uiGfx.clear();
     if (isPlayer && (f.state === 'guard' || f.state === 'parryWin')) {
-      const isP = f.state === 'parryWin';
+      const isFreshParry = f.state === 'parryWin' || (G.time - (f.guardPressTime || -9) <= 0.36);
       const gsp = acquireTempSprite(frontVfxLayer);
-      gsp.texture = TEX.vfx.guard[isP ? 1 : 0];
+      gsp.texture = TEX.vfx.guard[isFreshParry ? 1 : 0];
       gsp.anchor.set(0.5, 0.5);
       const pulse = 1 + Math.sin(G.time * 18) * 0.04;
-      const sz = (isP ? 210 : 168) * pulse;
+      const sz = (f.state === 'parryWin' ? 215 : (isFreshParry ? 186 : 168)) * pulse;
       gsp.x = sx + f.facing * 28;
       gsp.y = sy - z - 98;
       gsp.scale.set((sz / 320) * f.facing, sz / 320);
-      gsp.alpha = isP ? 0.98 : 0.90;
+      gsp.alpha = f.state === 'parryWin' ? 0.98 : (isFreshParry ? 0.95 : 0.84);
     }
 
     if (!isPlayer && f.state !== 'dead') {
-      if (f.hasShield && f.shieldBroken <= 0) {
-        node.uiGfx.arc(f.facing * 24, -z - 82, 38, f.facing === 1 ? -0.9 : Math.PI - 0.9, f.facing === 1 ? 0.9 : Math.PI + 0.9)
-          .stroke({ width: 2.5, color: 0x7cb8ff, alpha: 0.62 });
+      // Zero crude ellipses/brackets/diamonds! Only clean crossbow aim line + compact overhead HP & Fissure pips
+      if (f.state === 'windup' && f.type === 'crossbow') {
+        node.uiGfx.moveTo(f.facing * 42, -96).lineTo(f.facing * 460, -96)
+          .stroke({ width: 1.5, color: 0xff4b5c, alpha: 0.48 });
       }
-      if (f.state === 'windup') {
-        // Crisp red diamond danger cue + crossbow laser sight
-        const wy = -z - 178;
-        node.uiGfx.poly([0, wy - 12, 8, wy, 0, wy + 12, -8, wy]).fill({ color: 0xff3b3b, alpha: 0.95 })
-          .stroke({ width: 2, color: 0x100808 });
-        if (f.type === 'crossbow') {
-          node.uiGfx.moveTo(f.facing * 42, -96).lineTo(f.facing * 460, -96)
-            .stroke({ width: 2, color: 0xff3c50, alpha: 0.62 });
-        }
-      }
-      const bw = 78, bh = 9;
-      node.uiGfx.rect(-bw / 2, -z - 166, bw, bh).fill({ color: 0x0b0807, alpha: 0.88 });
+      const bw = f.isBoss ? 86 : 74, bh = 8;
+      node.uiGfx.rect(-bw / 2, -z - 166, bw, bh).fill({ color: 0x0b0807, alpha: 0.86 });
       const hpCol = f.poisonTimer > 0 ? 0xb97aff : (f.hasShield && f.shieldBroken <= 0 ? 0x7cb8ff : 0xe64c4c);
       node.uiGfx.rect(-bw / 2 + 1.5, -z - 164.5, (bw - 3) * Math.max(0, f.hp / f.maxHp), bh - 3).fill(hpCol);
+
+      // Clean micro poise strip directly beneath boss overhead HP bar
+      if (bossCombatOn) {
+        const py = -z - 156;
+        node.uiGfx.rect(-bw / 2, py, bw, 4).fill({ color: 0x0b0807, alpha: 0.82 });
+        if (bossIsInvuln) {
+          node.uiGfx.rect(-bw / 2 + 1, py + 1, (bw - 2) * Math.min(1, f.invuln / 0.78), 2).fill(0xeef8ff);
+        } else if (bossIsBroken) {
+          node.uiGfx.rect(-bw / 2 + 1, py + 1, (bw - 2) * Math.min(1, f.shieldBroken / 5.5), 2).fill(0xff5a48);
+        } else if ((f.wakeupArmor || 0) > 0) {
+          node.uiGfx.rect(-bw / 2 + 1, py + 1, (bw - 2) * Math.min(1, f.wakeupArmor / (f.wakeupArmorMax || 2.6)), 2).fill(0xffa834);
+        } else {
+          const hitR = (f.comboHits || 0) / Math.max(1, f.wakeupHitCap || 9);
+          const dmgR = (f.comboDmg || 0) / Math.max(1, f.wakeupDmgCap || f.maxHp * 0.16);
+          const resistR = Math.max(0, Math.min(1, Math.max(hitR, dmgR)));
+          if (resistR > 0.02) {
+            node.uiGfx.rect(-bw / 2 + 1, py + 1, (bw - 2) * resistR, 2).fill(resistR >= 0.72 ? 0xff7838 : 0xe0b65c);
+          }
+        }
+      }
       // Scale Fissure 3-Stack Pip Indicator above HP bar (Clean micro-HUD, zero bulky shapes)
       const fis = f.fissure || 0;
       if (fis > 0) {
@@ -691,52 +762,122 @@
       ]).fill({ color: hexToNum(pt.color), alpha: prog });
     }
 
-    // 4-Layer Atmospheric Rain (Far Mist + Mid Rain + Near Heavy Rain + Ground Splashes)
+    // Per-Stage Atmospheric Weather (S1 Rain / S2 Snow+Embers / S3 Forest Mist+Leaves / S4 Storm+Lightning)
     const freezeRain = G.cutinTimer > 0 || (G.player && G.player.state === 'awakening');
+    const weather = G.weather || 'rain';
     rainBackGfx.clear();
     rainFrontGfx.clear();
 
-    // Layer 0: Subtle Drifting Night Rain-Mist Band
-    if (q.rainLayers >= 3) {
-      const mistShift = Math.sin(G.time * 0.45) * 40;
-      rainBackGfx.rect(G.camX - 80, 315, G.vw + 160, 155)
-        .fill({ color: 0x7b98b8, alpha: 0.055 + Math.sin(G.time * 0.9) * 0.012 });
-      rainBackGfx.ellipse(G.camX + G.vw * 0.5 + mistShift, 435, G.vw * 0.65, 52)
-        .fill({ color: 0x90aec8, alpha: 0.045 });
-    }
-
-    // Layer 3: Ground Cobblestone Splash Ripples
-    if (q.rainLayers >= 4) {
-      for (const sp of rainSplashes) {
-        if (!freezeRain) sp.t = (sp.t + rawDt * sp.spd) % 1;
-        const sx = ((sp.x - G.camX) % (G.vw + 240) + (G.vw + 240)) % (G.vw + 240) + G.camX - 120;
-        const al = (1 - sp.t) * 0.28;
-        rainBackGfx.ellipse(sx, sp.y, 4 + sp.t * 20, 1.4 + sp.t * 5.2)
-          .stroke({ width: 1.2, color: 0xcde4ff, alpha: al });
+    if (weather === 'snow') {
+      // Stage 2: Winter Quarry — Cold Mist Band + Drifting Snowflakes + Rising Warm Furnace Embers
+      if (q.rainLayers >= 3) {
+        const mistShift = Math.sin(G.time * 0.35) * 48;
+        rainBackGfx.rect(G.camX - 80, 325, G.vw + 160, 145)
+          .fill({ color: 0x8eaac8, alpha: 0.065 + Math.sin(G.time * 0.8) * 0.014 });
+        rainBackGfx.ellipse(G.camX + G.vw * 0.5 + mistShift, 438, G.vw * 0.65, 48)
+          .fill({ color: 0xaec4dc, alpha: 0.05 });
       }
-    }
-
-    // Layers 1 & 2: Angled Mid & Foreground Rain Streaks (Batched into 2 GPU strokes!)
-    const maxDrops = Math.min(rainDrops.length, q.rainCount);
-    for (let i = 0; i < maxDrops; i++) {
-      const r = rainDrops[i];
-      if (!freezeRain) {
-        r.y += r.spd * rawDt;
-        r.x -= r.spd * 0.17 * rawDt;
-        if (r.y > G.viewH + 20) { r.y = -24; r.x = Math.random() * (G.viewW + 220); }
+      const maxDrops = Math.min(rainDrops.length, q.rainCount);
+      for (let i = 0; i < maxDrops; i++) {
+        const r = rainDrops[i];
+        const isEmber = (i % 7 === 0);
+        if (!freezeRain) {
+          if (isEmber) {
+            r.y -= r.spd * 0.14 * rawDt;
+            r.x += Math.sin(G.time * 2.8 + i) * 32 * rawDt;
+            if (r.y < -20) { r.y = G.viewH + 10; r.x = Math.random() * (G.viewW + 120); }
+          } else {
+            r.y += r.spd * 0.16 * rawDt;
+            r.x += (Math.sin(G.time * 1.6 + i * 0.7) * 38 - 28) * rawDt;
+            if (r.y > G.viewH + 20) { r.y = -20; r.x = Math.random() * (G.viewW + 180); }
+          }
+        }
+        if (isEmber) {
+          rainFrontGfx.circle(r.x, r.y, 1.8 + (r.layer === 2 ? 1.2 : 0)).fill({ color: 0xff9a3c, alpha: 0.68 });
+        } else {
+          rainFrontGfx.circle(r.x, r.y, r.layer === 2 ? 2.5 : (r.layer === 1 ? 1.8 : 1.2))
+            .fill({ color: 0xdceeff, alpha: r.layer === 2 ? 0.52 : 0.30 });
+        }
       }
-      if (r.layer === 2) {
-        rainFrontGfx.moveTo(r.x, r.y).lineTo(r.x - r.len * 0.18, r.y + r.len);
+    } else if (weather === 'mist') {
+      // Stage 3: Bellmun Forest — Drifting Silver-Teal Forest Mist + Floating Leaves & Pale Dust Motes
+      if (q.rainLayers >= 3) {
+        const m1 = Math.sin(G.time * 0.42) * 70;
+        const m2 = Math.cos(G.time * 0.28) * 90;
+        rainBackGfx.rect(G.camX - 80, 300, G.vw + 160, 175)
+          .fill({ color: 0x5aa6a0, alpha: 0.08 + Math.sin(G.time * 0.9) * 0.015 });
+        rainBackGfx.ellipse(G.camX + G.vw * 0.35 + m1, 435, G.vw * 0.52, 62)
+          .fill({ color: 0x86d2c8, alpha: 0.065 });
+        rainBackGfx.ellipse(G.camX + G.vw * 0.72 + m2, 465, G.vw * 0.48, 54)
+          .fill({ color: 0x72bab4, alpha: 0.055 });
       }
-    }
-    rainFrontGfx.stroke({ width: 1.5, color: 0xd0e4f8, alpha: 0.30 });
-    for (let i = 0; i < maxDrops; i++) {
-      const r = rainDrops[i];
-      if (r.layer !== 2) {
-        rainFrontGfx.moveTo(r.x, r.y).lineTo(r.x - r.len * 0.16, r.y + r.len);
+      const maxDrops = Math.min(rainDrops.length, Math.round(q.rainCount * 0.65));
+      for (let i = 0; i < maxDrops; i++) {
+        const r = rainDrops[i];
+        const isMote = (i % 3 === 0);
+        if (!freezeRain) {
+          r.y += r.spd * (isMote ? 0.05 : 0.11) * rawDt;
+          r.x += Math.sin(G.time * 1.4 + i) * (isMote ? 22 : 44) * rawDt - 14 * rawDt;
+          if (r.y > G.viewH + 20) { r.y = -20; r.x = Math.random() * (G.viewW + 180); }
+        }
+        if (isMote) {
+          rainFrontGfx.circle(r.x, r.y, r.layer === 2 ? 2.2 : 1.4)
+            .fill({ color: 0xb6f2e8, alpha: 0.36 + 0.18 * Math.sin(G.time * 3 + i) });
+        } else {
+          const ang = G.time * 2.2 + i;
+          const dx = Math.cos(ang) * 5, dy = Math.sin(ang) * 2.5;
+          rainFrontGfx.moveTo(r.x - dx, r.y - dy).lineTo(r.x + dx, r.y + dy)
+            .stroke({ width: 2.2, color: 0x4b5e46, alpha: 0.55 });
+        }
       }
+    } else {
+      // Stage 1 (Arben Rain) & Stage 4 (Harbor Heavy Storm + Distant Lightning Flicker)
+      const isStorm = weather === 'storm';
+      if (isStorm && !freezeRain) {
+        const flashPhase = (G.time * 0.37) % 1;
+        if (flashPhase > 0.965 && flashPhase < 0.985) {
+          rainFrontGfx.rect(0, 0, G.viewW, G.viewH * 0.55).fill({ color: 0xc8dcff, alpha: 0.09 });
+        }
+      }
+      if (q.rainLayers >= 3) {
+        const mistShift = Math.sin(G.time * 0.45) * 40;
+        rainBackGfx.rect(G.camX - 80, 315, G.vw + 160, 155)
+          .fill({ color: isStorm ? 0x627c9e : 0x7b98b8, alpha: (isStorm ? 0.075 : 0.055) + Math.sin(G.time * 0.9) * 0.012 });
+        rainBackGfx.ellipse(G.camX + G.vw * 0.5 + mistShift, 435, G.vw * 0.65, 52)
+          .fill({ color: 0x90aec8, alpha: 0.045 });
+      }
+      if (q.rainLayers >= 4) {
+        for (const sp of rainSplashes) {
+          if (!freezeRain) sp.t = (sp.t + rawDt * sp.spd * (isStorm ? 1.35 : 1.0)) % 1;
+          const sx = ((sp.x - G.camX) % (G.vw + 240) + (G.vw + 240)) % (G.vw + 240) + G.camX - 120;
+          const al = (1 - sp.t) * (isStorm ? 0.34 : 0.28);
+          rainBackGfx.ellipse(sx, sp.y, 4 + sp.t * 20, 1.4 + sp.t * 5.2)
+            .stroke({ width: 1.2, color: 0xcde4ff, alpha: al });
+        }
+      }
+      const slant = isStorm ? 0.26 : 0.17;
+      const spdMult = isStorm ? 1.28 : 1.0;
+      const maxDrops = Math.min(rainDrops.length, q.rainCount);
+      for (let i = 0; i < maxDrops; i++) {
+        const r = rainDrops[i];
+        if (!freezeRain) {
+          r.y += r.spd * spdMult * rawDt;
+          r.x -= r.spd * spdMult * slant * rawDt;
+          if (r.y > G.viewH + 20) { r.y = -24; r.x = Math.random() * (G.viewW + 280); }
+        }
+        if (r.layer === 2) {
+          rainFrontGfx.moveTo(r.x, r.y).lineTo(r.x - r.len * (slant + 0.02), r.y + r.len * (isStorm ? 1.2 : 1.0));
+        }
+      }
+      rainFrontGfx.stroke({ width: isStorm ? 1.8 : 1.5, color: 0xd0e4f8, alpha: isStorm ? 0.38 : 0.30 });
+      for (let i = 0; i < maxDrops; i++) {
+        const r = rainDrops[i];
+        if (r.layer !== 2) {
+          rainFrontGfx.moveTo(r.x, r.y).lineTo(r.x - r.len * slant, r.y + r.len * (isStorm ? 1.15 : 1.0));
+        }
+      }
+      rainFrontGfx.stroke({ width: 1.0, color: 0xa8c6e4, alpha: isStorm ? 0.24 : 0.18 });
     }
-    rainFrontGfx.stroke({ width: 1.0, color: 0xa8c6e4, alpha: 0.18 });
   }
 
   function render(rawDt) {
@@ -750,9 +891,10 @@
     worldRoot.x = G.viewW * 0.5 + G.shakeX - (G.camX + G.vw * 0.5) * sc;
     worldRoot.y = G.viewH * 0.5 + G.shakeY - W_CFG.CAM_CENTER_Y * sc;
 
-    // 1) Background Hor+ Mirrored Parallax Tiling (0.68x) — dynamically covers full viewport
+    // 1) Background Hor+ Mirrored Parallax Tiling (0.68x) — dynamically switches per stage!
+    const activeBg = (TEX.bgs && TEX.bgs[G.bgKey]) || TEX.bg;
     const tw = W_CFG.BG_TILE_W;
-    const texW = (TEX.bg && TEX.bg.width) ? TEX.bg.width : tw;
+    const texW = (activeBg && activeBg.width) ? activeBg.width : tw;
     const sxTile = tw / texW;
     const paraX = G.camX * 0.68;
     const shiftX = G.camX - paraX;
@@ -761,7 +903,7 @@
     const lastIdx = Math.ceil((paraX + G.vw + viewPad) / tw);
     const needed = Math.max(4, lastIdx - firstIdx + 1);
     while (bgTiles.length < needed) {
-      const sp = new root.PIXI.Sprite(TEX.bg);
+      const sp = new root.PIXI.Sprite(activeBg);
       bgLayer.addChild(sp);
       bgTiles.push(sp);
     }
@@ -771,6 +913,7 @@
         sp.visible = false;
         continue;
       }
+      if (sp.texture !== activeBg) sp.texture = activeBg;
       sp.visible = true;
       const idx = firstIdx + i;
       const worldX = idx * tw + shiftX;
@@ -869,7 +1012,7 @@
       const opts = sl.opts || null;
       const seq = (opts && opts.frames) ? opts.frames : [0, 1, 1, 2, 3];
       const fIdx = seq[Math.min(seq.length - 1, Math.floor(prog * seq.length))];
-      const cells = TEX.vfx[sl.sheetKey || pal.slashKey] || TEX.vfx.slash_arben;
+      const cells = TEX.vfx[(opts && opts.sheetKey) || sl.sheetKey || pal.slashKey] || TEX.vfx.slash_arben;
       const sp = acquireTempSprite(frontVfxLayer);
       sp.texture = cells[fIdx];
       sp.anchor.set(0.5, 0.5);

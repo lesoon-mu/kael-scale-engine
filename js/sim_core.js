@@ -12,12 +12,17 @@
   const GRAVITY = W_CFG.GRAVITY;
 
   const G = {
-    mode: 'title', // title | chronicle | dialogue | play | ring | pause | result | skilltree | keybind
+    mode: 'title', // title | chronicle | dialogue | play | ring | pause | result | skilltree | keybind | save | settings | camp | transition
     prevMode: 'title',
     training: false,
     trainNoCd: true,
     trainDummyStop: true,
     trainPreset: 'mobs',
+    bgKey: 'arben',
+    weather: 'rain',
+    chapterTransition: null,
+    campNextStage: 2,
+    comboTrial: { active: false, idx: 0, step: 0, clears: 0, clearBanner: 0, stepTimer: 0 },
     stage: 1,
     totalWaves: 3,
     stageBranch: 'A',
@@ -114,7 +119,7 @@
       x: 220, y: 555, z: 0, vx: 0, vy: 0, vz: 0, facing: 1,
       hp: 135, maxHp: 135,
       guardHp: 100, maxGuardHp: 100,
-      awake: 40,
+      awake: 10,
       state: 'idle',
       stateTimer: 0, stateTotal: 0.2,
       comboStep: 0,
@@ -140,9 +145,12 @@
   function spawnEnemy(type, x, y, hpOverride) {
     const d = KAEL.DATA_STAGE1.ENEMY_DEFS[type] || KAEL.DATA_STAGE1.ENEMY_DEFS.scout;
     const diff = KAEL.DATA_STAGE1.getActiveDifficulty ? KAEL.DATA_STAGE1.getActiveDifficulty() : { hpMult: 1, dmgMult: 1, cdMult: 1 };
+    const sCfg = (!G.training && KAEL.DATA_STAGE1.CAMPAIGN_STAGES) ? KAEL.DATA_STAGE1.CAMPAIGN_STAGES[G.stage || 1] : null;
+    const stHp = sCfg ? (sCfg.stageHpMult || 1.0) : 1.0;
+    const stDmg = sCfg ? (sCfg.stageDmgMult || 1.0) : 1.0;
     const baseHp = hpOverride || d.hp;
-    const hp = Math.max(40, Math.round(baseHp * (diff.hpMult || 1)));
-    const dmg = Math.max(5, Math.round(d.dmg * (diff.dmgMult || 1)));
+    const hp = Math.max(40, Math.round(baseHp * (diff.hpMult || 1) * stHp));
+    const dmg = Math.max(5, Math.round(d.dmg * (diff.dmgMult || 1) * stDmg));
     const atkCd = Math.max(0.55, d.atkCd * (diff.cdMult || 1));
     return Object.assign({
       id: Math.random().toString(36).slice(2),
@@ -155,6 +163,10 @@
       atkVariant: 0, hasHitPlayer: false,
       poisonTimer: 0, poisonTick: 0, flash: 0, hitShake: 0,
       fissure: 0, fissureTimer: 0,
+      juggleHits: 0, comboHits: 0, comboDmg: 0, comboCalmTimer: 0,
+      wakeupHitCap: 9, wakeupDmgCap: Math.round(hp * 0.16),
+      invuln: 0, wakeupArmor: 0, wakeupArmorMax: 2.6, forcedWakePending: false,
+      saFloatCd: 0, invFloatCd: 0,
       tackleCd: 0, wallBounceArmed: false, wallBounceDir: 1,
       lastFrameIdx: 0, animT: Math.random() * 6
     }, d, { hp, maxHp: hp, dmg, atkCd });
@@ -204,6 +216,87 @@
       life: preset.dur,
       maxLife: preset.dur
     });
+  }
+
+  function addAwake(amount, opts) {
+    const p = G.player;
+    if (!p || amount <= 0) return 0;
+    const o = opts || {};
+    const BUILD = KAEL.DATA_SKILLS && KAEL.DATA_SKILLS.BUILD;
+    const ngMult = (!o.ignoreNg && BUILD && BUILD.getRunAwakeMult) ? BUILD.getRunAwakeMult() : 1.0;
+    const gain = amount * ngMult;
+    p.awake = Math.min(100, p.awake + gain);
+    return gain;
+  }
+
+  function initComboTrial(idx) {
+    const list = KAEL.DATA_STAGE1.COMBO_TRIALS || [];
+    if (!list.length) return null;
+    const safeIdx = ((idx || 0) % list.length + list.length) % list.length;
+    const tr = list[safeIdx];
+    G.comboTrial.idx = safeIdx;
+    G.comboTrial.step = 0;
+    G.comboTrial.clearBanner = 0;
+    G.comboTrial.stepTimer = 0;
+    if (G.training && G.comboTrial.active) {
+      G.trainDummyStop = !!tr.dummyStop;
+      if (tr.preset) spawnTrainingDummies(tr.preset);
+      if (G.player) {
+        G.player.x = 420; G.player.y = 555; G.player.facing = 1;
+        G.player.hp = G.player.maxHp; G.player.guardHp = G.player.maxGuardHp;
+        if (tr.maxAwake) G.player.awake = 100;
+      }
+      // Ensure required skills are equipped on the 4 slots during combo dojo
+      if (tr.reqSkills && tr.reqSkills.length && KAEL.DATA_SKILLS && KAEL.DATA_SKILLS.BUILD) {
+        const BUILD = KAEL.DATA_SKILLS.BUILD;
+        let changed = false;
+        for (const sid of tr.reqSkills) {
+          if (!BUILD.slots.includes(sid)) {
+            const swapIdx = BUILD.slots.findIndex((s) => !tr.reqSkills.includes(s));
+            if (swapIdx >= 0) { BUILD.slots[swapIdx] = sid; changed = true; }
+          }
+        }
+        if (changed) { BUILD.save(); if (KAEL.UI) KAEL.UI.syncControls(); }
+      }
+      if (KAEL.UI && KAEL.UI.syncTrainingButtons) KAEL.UI.syncTrainingButtons();
+    }
+    return tr;
+  }
+
+  function setComboTrialActive(on) {
+    G.comboTrial.active = !!on;
+    G.comboTrial.step = 0;
+    G.comboTrial.clearBanner = 0;
+    G.comboTrial.stepTimer = 0;
+    if (G.comboTrial.active) initComboTrial(G.comboTrial.idx || 0);
+    if (KAEL.UI && KAEL.UI.syncTrainingButtons) KAEL.UI.syncTrainingButtons();
+  }
+
+  function recordComboEvent(kind, detail) {
+    if (!G.training || !G.comboTrial || !G.comboTrial.active) return;
+    if (G.comboTrial.clearBanner > 0.35) return;
+    const list = KAEL.DATA_STAGE1.COMBO_TRIALS || [];
+    const tr = list[G.comboTrial.idx];
+    if (!tr || !tr.steps || !tr.steps.length) return;
+    const curStep = tr.steps[G.comboTrial.step];
+    if (!curStep) return;
+
+    const match = (curStep.type === kind) && (kind !== 'skill' || curStep.skillId === detail);
+    if (match) {
+      G.comboTrial.step++;
+      G.comboTrial.stepTimer = 3.5;
+      KAEL.AUDIO.ui();
+      if (G.comboTrial.step >= tr.steps.length) {
+        G.comboTrial.clears = (G.comboTrial.clears || 0) + 1;
+        G.comboTrial.clearBanner = 1.45;
+        G.comboTrial.stepTimer = 0;
+        KAEL.AUDIO.parry();
+        if (G.player) {
+          spawnShockwave(G.player.x, G.player.y, 16, 145, '#ffe582', true);
+          addFloat(G.player.x, G.player.y, 164, 'COMBO CLEAR!', '#ffe582', true, 'callout');
+        }
+      }
+    }
   }
 
   function addCombo(n) {
@@ -599,11 +692,24 @@
 
     // 2) Enemies
     let detonateHealed = false;
+    let swingAwakeTotal = 0;
+    const swingAwakeCap = opts.heavy ? 3.6 : 2.2;
+    const liveBossCount = G.enemies.filter((en) => en.isBoss && en.state !== 'dead').length;
     for (const e of G.enemies) {
       if (e.state === 'dead') continue;
       if (!opts.multiHit && p.hitIds.has(e.id)) continue;
       const eBox = getFighterHurtbox(e, false);
       if (boxesOverlap3D(atkBox, eBox)) {
+        if (e.isBoss && (e.invuln || 0) > 0) {
+          if (!opts.multiHit) p.hitIds.add(e.id);
+          if ((e.invFloatCd || 0) <= 0) {
+            e.invFloatCd = 0.36;
+            KAEL.AUDIO.guard();
+            spawnDirectionalSparks(e.x, e.y, 92, -p.facing, '#eef8ff', 7, 260);
+            addFloat(e.x, e.y, e.z + 158, '기상 무적!', '#eaf6ff', true, 'callout');
+          }
+          continue;
+        }
         if (!opts.multiHit) p.hitIds.add(e.id);
         const isFront = (p.x < e.x && e.facing === -1) || (p.x > e.x && e.facing === 1);
         const shieldActive = !opts.ignoreShield && e.hasShield && e.shieldBroken <= 0 && isFront && e.z <= 4 && (e.state === 'idle' || e.state === 'move');
@@ -635,7 +741,11 @@
             KAEL.AUDIO.heal();
           }
           if (detStacks >= 3) {
-            if (e.hasShield || e.superArmor) e.shieldBroken = Math.max(e.shieldBroken || 0, 5.5);
+            if (e.hasShield || e.superArmor || e.isBoss) {
+              e.shieldBroken = Math.max(e.shieldBroken || 0, 5.5);
+              e.wakeupArmor = 0;
+            }
+            addAwake(3.0);
             e.wallBounceArmed = true; e.wallBounceDir = p.facing;
             G.hitstop = Math.max(G.hitstop, 7);
           }
@@ -647,9 +757,9 @@
           if (opts.onDetonate) opts.onDetonate(e, detStacks);
         }
 
-        const armorBreakHit = opts.armorBreak && (e.hasShield || e.superArmor) && e.shieldBroken <= 0;
+        const armorBreakHit = opts.armorBreak && (e.hasShield || e.superArmor || (e.isBoss && ((e.wakeupArmor || 0) > 0 || e.state === 'windup' || e.state === 'atk'))) && e.shieldBroken <= 0;
         if ((shieldActive && opts.guardBreaker) || armorBreakHit) {
-          e.shieldBroken = 5.5; G.guardBreaks++;
+          e.shieldBroken = 5.5; e.wakeupArmor = 0; G.guardBreaks++;
           G.hitstop = Math.max(G.hitstop, 6);
           G.impactFlash = 0.05; G.impactColor = 0xffe06e; G.impactAlpha = 0.20;
           G.camZoom = Math.max(G.camZoom, 1.045);
@@ -682,30 +792,85 @@
         const finalDmg = Math.round(opts.dmg * buffMult * bMult * detMult * (e.shieldBroken > 0 ? 1.25 : 1.0));
         e.hp -= finalDmg; e.flash = 0.14; e.hitShake = 0.14;
 
-        if (opts.pullToX !== undefined && opts.pullToX !== null) {
-          const cx = Math.max(G.lockMinX + 46, Math.min(G.lockMaxX - 46, opts.pullToX));
-          const str = e.isBoss ? (opts.pullStrength || 0.55) * 0.65 : (opts.pullStrength || 0.55);
-          e.x += (cx - e.x) * str;
-          e.vx = Math.max(-180, Math.min(180, (cx - e.x) * 2.2));
-        } else {
-          e.vx = p.facing * (e.isBoss ? (opts.kbX || 120) * 0.52 : (opts.kbX || 120));
-        }
-        if (opts.pullToY !== undefined && opts.pullToY !== null) {
-          const cy = Math.max(Z_MIN + 8, Math.min(Z_MAX - 8, opts.pullToY));
-          e.y += (cy - e.y) * (opts.pullStrength || 0.55);
-        }
+        // Boss Hyper-Armor / Poise Check (Does NOT trigger in Training Dummy Stop mode)
+        const bossCombatActive = e.isBoss && !(G.training && G.trainDummyStop);
+        const bossHyperArmor = bossCombatActive && e.z <= 4 && e.shieldBroken <= 0 && !armorBreakHit && detStacks < 3 && p.state !== 'awakening' && (
+          e.state === 'windup' || e.state === 'atk' || (e.wakeupArmor || 0) > 0 || (e.superArmor && !opts.heavy)
+        );
 
-        if (opts.wallBounce) { e.wallBounceArmed = true; e.wallBounceDir = p.facing; }
-        if (opts.heavy) spawnSmokePuff(e.x, e.y, 12, 2, '#c8c0b4', 12, 65, 36, p.facing);
-        if ((opts.launchZ || 0) > 0) {
-          e.vz = e.isBoss ? opts.launchZ * 0.55 : opts.launchZ;
-          if (e.vz > 90) { e.z = Math.max(e.z, 2); e.state = 'air'; }
-        } else if (e.z > 4) {
-          e.vz = Math.max(e.vz, 220);
+        if (bossHyperArmor) {
+          // Boss resists flinch/launch while attacking or in wakeup super-armor — unmistakable metallic clang + badge!
+          e.vx += p.facing * Math.min(32, (opts.kbX || 30) * 0.16);
+          e.hitShake = 0.08;
+          if ((e.saFloatCd || 0) <= 0) {
+            e.saFloatCd = 0.42;
+            KAEL.AUDIO.guard();
+            spawnDirectionalSparks(e.x, e.y, 96, -p.facing, '#ffbe4f', 9, 300);
+            addFloat(e.x, e.y, e.z + 158, '슈퍼아머! (경직 면역)', '#ffbc54', true, 'status');
+          }
         } else {
-          e.state = 'hurt';
-          e.stateTimer = opts.heavy ? 0.62 : 0.42;
-          e.atkCooldown = Math.max(e.atkCooldown || 0, 0.50);
+          if (opts.pullToX !== undefined && opts.pullToX !== null) {
+            const cx = Math.max(G.lockMinX + 46, Math.min(G.lockMaxX - 46, opts.pullToX));
+            const str = e.isBoss ? (opts.pullStrength || 0.55) * 0.55 : (opts.pullStrength || 0.55);
+            e.x += (cx - e.x) * str;
+            e.vx = Math.max(-180, Math.min(180, (cx - e.x) * 2.2));
+          } else {
+            e.vx = p.facing * (e.isBoss ? (opts.kbX || 120) * 0.45 : (opts.kbX || 120));
+          }
+          if (opts.pullToY !== undefined && opts.pullToY !== null) {
+            const cy = Math.max(Z_MIN + 8, Math.min(Z_MAX - 8, opts.pullToY));
+            e.y += (cy - e.y) * (opts.pullStrength || 0.55);
+          }
+
+          if (opts.wallBounce) { e.wallBounceArmed = true; e.wallBounceDir = p.facing; }
+          if (opts.heavy) spawnSmokePuff(e.x, e.y, 12, 2, '#c8c0b4', 12, 65, 36, p.facing);
+
+          // Boss-Only Juggle Gravity Scaling & Diminishing Launch (Prevents Infinite Air Juggle)
+          if (e.isBoss) {
+            e.comboHits = (e.comboHits || 0) + 1;
+            e.comboDmg = (e.comboDmg || 0) + finalDmg;
+            e.comboCalmTimer = 1.35;
+          }
+          if ((opts.launchZ || 0) > 0) {
+            if (e.isBoss) {
+              const jDim = Math.max(0.12, 1.0 - (e.juggleHits || 0) * 0.19);
+              e.juggleHits = (e.juggleHits || 0) + 1;
+              e.vz = opts.launchZ * 0.52 * jDim;
+              if (e.vz > 105) { e.z = Math.max(e.z, 2); e.state = 'air'; }
+              else { e.state = 'hurt'; e.stateTimer = 0.28; }
+            } else {
+              e.vz = opts.launchZ;
+              if (e.vz > 90) { e.z = Math.max(e.z, 2); e.state = 'air'; }
+            }
+          } else if (e.z > 4) {
+            if (e.isBoss) {
+              e.juggleHits = (e.juggleHits || 0) + 1;
+              const airLift = Math.max(0, 210 * (1.0 - e.juggleHits * 0.18));
+              if (airLift > 30) e.vz = Math.max(e.vz, airLift);
+            } else {
+              e.vz = Math.max(e.vz, 220);
+            }
+          } else {
+            e.state = 'hurt';
+            e.stateTimer = e.isBoss ? (opts.heavy ? 0.44 : 0.30) : (opts.heavy ? 0.62 : 0.42);
+            e.atkCooldown = Math.max(e.atkCooldown || 0, e.isBoss ? 0.28 : 0.50);
+          }
+
+          // Boss Forced Wakeup / Combo Breaker Check (Threshold adjusted slightly for 2+ Boss Fights)
+          if (bossCombatActive && e.hp > 0) {
+            const isAgile = (e.type === 'silas' || e.type === 'darius');
+            const hitCap = (isAgile ? 7 : 9) + (liveBossCount >= 2 ? 2 : 0);
+            const dmgCap = e.maxHp * (liveBossCount >= 2 ? 0.20 : 0.16);
+            e.wakeupHitCap = hitCap;
+            e.wakeupDmgCap = dmgCap;
+            if ((e.comboHits >= hitCap || e.comboDmg >= dmgCap) && p.state !== 'awakening') {
+              if (e.z <= 80) {
+                triggerBossForcedWakeup(e);
+              } else {
+                e.forcedWakePending = true;
+              }
+            }
+          }
         }
 
         if (opts.delayedOpts) {
@@ -720,7 +885,14 @@
 
         landed++;
         addCombo(1);
-        p.awake = Math.min(100, p.awake + (opts.heavy ? 7 : 4.2) + (opts.bonusAwake || 0));
+        const baseAw = (opts.heavy ? 1.8 : 1.0) + (opts.bonusAwake ? opts.bonusAwake * 0.35 : 0);
+        const targetMult = landed === 1 ? 1.0 : 0.4;
+        const remainCap = Math.max(0, swingAwakeCap - swingAwakeTotal);
+        const addAw = Math.min(remainCap, baseAw * targetMult);
+        if (addAw > 0) {
+          swingAwakeTotal += addAw;
+          addAwake(addAw);
+        }
         const impZ = Math.min(eBox.maxZ - 20, Math.max(eBox.minZ + 30, (atkBox.minZ + atkBox.maxZ) * 0.5));
         spawnDirectionalSparks(e.x, e.y, impZ, p.facing, p.counterBuff > 0 ? '#ffe566' : getSlashColor(opts.heavy), opts.heavy ? 7 : 4, opts.heavy ? 290 : 210);
         spawnImpactBurst(e.x, e.y, impZ, opts.heavy ? '#ffe885' : '#ffffff', opts.heavy ? 30 : 20);
@@ -739,6 +911,12 @@
       if (opts.heavy) { G.impactFlash = Math.max(G.impactFlash, 0.03); G.impactColor = 0xfff5d7; G.impactAlpha = 0.10; }
       KAEL.AUDIO.hit(!!opts.heavy, p.counterBuff > 0);
       KAEL.AUDIO.Haptics.play(opts.heavy ? 'heavy' : 'light');
+      // Report connected hit to Training Combo Trial tracker
+      if (G.training && G.comboTrial && G.comboTrial.active) {
+        if (p.state === 'atk') recordComboEvent('atk' + p.comboStep);
+        else if (p.state === 'heavy') recordComboEvent('heavy');
+        else if (p.activeSkill) recordComboEvent('skill', p.activeSkill);
+      }
     }
     return landed;
   }
@@ -746,7 +924,7 @@
   function damagePlayer(dmg, fromX, isProjectile) {
     const p = G.player;
     const Input = KAEL.INPUT.Input;
-    if (p.invuln > 0 || p.state === 'awakening' || p.state === 'dodge' || p.state === 'quickstand') return false;
+    if (p.invuln > 0 || p.state === 'awakening' || p.state === 'dodge' || p.state === 'quickstand' || p.state === 'down') return false;
 
     const facingAttacker = (fromX >= p.x && p.facing === 1) || (fromX <= p.x && p.facing === -1);
     // Iron Riposte (철벽 역타) active counter stance intercepts incoming strike!
@@ -755,42 +933,51 @@
       return 'riposte';
     }
 
-    // Just Parry (0.25s generous arcade window)
-    if ((p.state === 'guard' || Input.holdGuard) && (G.time - p.guardPressTime <= 0.25)) {
+    // Generous Just Parry (0.36s arcade window — works on quick tap OR fresh hold, 360-degree auto-face!)
+    const inGuardStance = p.state === 'guard' || Input.holdGuard || (p.guardMinTimer || 0) > 0;
+    if (inGuardStance && (G.time - p.guardPressTime <= 0.36)) {
       p.facing = fromX >= p.x ? 1 : -1;
       p.state = 'parryWin'; p.stateTimer = 0.24; p.stateTotal = 0.24;
-      p.invuln = 0.50;
-      p.guardHp = Math.min(p.maxGuardHp, p.guardHp + 40);
-      p.hp = Math.min(p.maxHp, p.hp + 10);
-      p.awake = Math.min(100, p.awake + 24);
-      p.counterBuff = 4.0;
+      p.guardMinTimer = 0;
+      p.invuln = 0.58;
+      p.guardHp = Math.min(p.maxGuardHp, p.guardHp + 50);
+      p.hp = Math.min(p.maxHp, p.hp + 12);
+      addAwake(11);
+      p.counterBuff = 4.5;
       G.parries++;
-      G.hitstop = 8; G.slowMoTimer = 0.36; G.shake = 12; G.camZoom = 1.09;
+      recordComboEvent('parry');
+      G.hitstop = 8; G.slowMoTimer = 0.38; G.shake = 12; G.camZoom = 1.09;
       G.impactFlash = 0.07; G.impactColor = 0xffee96; G.impactAlpha = 0.36;
       G.impactInvert = 0.065;
       KAEL.AUDIO.parry(); KAEL.AUDIO.Haptics.play('parry');
       spawnCombatLight(p.x + p.facing * 32, p.y, 94, 'parry');
       spawnShockDistort(p.x + p.facing * 32, p.y, 94, 'parry');
-      spawnVfxAnim('guard', p.x + p.facing * 32, p.y, 94, { frames: [1, 1, 2, 2, 3], size: 260, dur: 0.38, facing: p.facing });
+      spawnVfxAnim('guard', p.x + p.facing * 32, p.y, 94, { frames: [1, 1, 2, 2, 3], size: 265, dur: 0.38, facing: p.facing });
       spawnDirectionalSparks(p.x + p.facing * 26, p.y, 64, p.facing, '#ffe57a', 26, 440);
-      addFloat(p.x, p.y, 88, 'JUST PARRY · +10 HP', '#f7dd80', true, 'callout');
+      addFloat(p.x, p.y, 88, 'JUST PARRY · +12 HP', '#f7dd80', true, 'callout');
 
       if (!isProjectile) {
         for (const e of G.enemies) {
-          if (e.state !== 'dead' && Math.abs(e.x - p.x) < 165 && Math.abs(e.y - p.y) < 62) {
-            e.state = 'hurt'; e.stateTimer = 1.1; e.vx = -e.facing * 220; e.flash = 0.25; e.hitShake = 0.20;
-            if (e.hasShield) e.shieldBroken = 5.0;
+          if (e.state !== 'dead' && Math.abs(e.x - p.x) < 195 && Math.abs(e.y - p.y) < 74) {
+            e.state = 'hurt'; e.stateTimer = e.isBoss ? 1.25 : 1.15;
+            e.vx = -e.facing * (e.isBoss ? 175 : 220); e.flash = 0.28; e.hitShake = 0.22;
+            e.wakeupArmor = 0;
+            if (e.hasShield || e.superArmor || e.isBoss) e.shieldBroken = Math.max(e.shieldBroken || 0, 5.5);
           }
         }
       }
       return 'parry';
     }
 
-    if (p.state === 'guard' && facingAttacker && p.guardHp > 12) {
-      p.guardHp = Math.max(0, p.guardHp - dmg * 1.25);
-      const chip = Math.max(1, Math.round(dmg * 0.15));
+    // Solid 360-degree Normal Guard (Auto-turns on flank, low guard drain, tiny 5% chip, +5 Awakening!)
+    if (inGuardStance && p.guardHp > 0) {
+      if (!facingAttacker) p.facing = fromX >= p.x ? 1 : -1;
+      const drainMult = facingAttacker ? 0.72 : 1.05;
+      p.guardHp = Math.max(0, p.guardHp - dmg * drainMult);
+      const chip = Math.max(1, Math.round(dmg * 0.05));
       p.hp = Math.max(1, p.hp - chip);
-      p.vx = (fromX >= p.x ? -1 : 1) * 140;
+      addAwake(2.0);
+      p.vx = (fromX >= p.x ? -1 : 1) * 95;
       G.hitstop = 3; G.shake = 4;
       KAEL.AUDIO.guard(); KAEL.AUDIO.Haptics.play('guard');
       spawnImpactBurst(p.x + p.facing * 24, p.y, 60, '#a8d8ff', 28);
@@ -814,7 +1001,7 @@
       return 'armor';
     }
     G.dmgTaken += dmg; G.combo = 0;
-    p.awake = Math.min(100, p.awake + 9);
+    addAwake(4.0);
     p.hurtHeavy = dmg >= 12;
     p.hitShake = 0.16; p.flash = 0.14;
     G.hitstop = 5; G.shake = 10;
@@ -828,11 +1015,12 @@
       return 'hit';
     }
     if (dmg >= 16 || p.z > 10) {
-      p.state = 'down'; p.stateTimer = 0.85; p.vz = 320; p.vx = (fromX >= p.x ? -1 : 1) * 240;
+      p.state = 'down'; p.stateTimer = 0.62; p.vz = 300; p.vx = (fromX >= p.x ? -1 : 1) * 235;
+      p.invuln = Math.max(p.invuln, 1.05);
     } else {
-      p.state = 'hurt'; p.stateTimer = 0.28; p.vx = (fromX >= p.x ? -1 : 1) * 150;
+      p.state = 'hurt'; p.stateTimer = 0.26; p.vx = (fromX >= p.x ? -1 : 1) * 145;
+      p.invuln = Math.max(p.invuln, 0.48);
     }
-    p.invuln = 0.42;
     return 'hit';
   }
 
@@ -855,6 +1043,10 @@
     G.hazards = [];
     if (key === 'mobs') {
       G.enemies = cfg.dummies.map((d) => spawnEnemy(d.type, d.x, d.y, d.hp));
+    } else if (key === 'duo_s3') {
+      G.enemies = [spawnEnemy('darius', 820, 515), spawnEnemy('silas', 1020, 605)];
+    } else if (key === 'duo_s4') {
+      G.enemies = [spawnEnemy('rohan', 820, 520), spawnEnemy('corbin', 1040, 605)];
     } else {
       G.enemies = [spawnEnemy(key, 860, 555)];
     }
@@ -909,6 +1101,8 @@
     document.body.classList.remove('training-on');
     document.body.classList.remove('dialogue-on');
     G.stage = sCfg.stage;
+    G.bgKey = sCfg.bgKey || 'arben';
+    G.weather = sCfg.weather || 'rain';
     G.totalWaves = sCfg.totalWaves;
     G.stageBranch = 'A';
     G.stageClearing = false;
@@ -922,10 +1116,26 @@
     G.zoneTitle = sCfg.title;
     G.zoneBannerTimer = 3.4;
 
+    // Stage-Tiered Skill Progression Unlock (Unlock Tier 1..num skills automatically on entering Stage num)
+    if (KAEL.DATA_SKILLS && KAEL.DATA_SKILLS.BUILD && KAEL.DATA_SKILLS.BUILD.unlockUpToStage) {
+      const newlyUnlocked = KAEL.DATA_SKILLS.BUILD.unlockUpToStage(num);
+      if (newlyUnlocked.length > 0 && KAEL.UI) {
+        KAEL.UI.toast('Stage ' + num + ' 스킬 해방: ' + newlyUnlocked.join(' · ') + ' (스킬트리에서 장착 가능)');
+      }
+    }
+
+    // Chapter-Only Auto-Save on Stage Entry (Skipped when restoring a save slot)
+    if (!o.fromSaveLoad && KAEL.SAVE && KAEL.SAVE.autoSaveChapter) {
+      KAEL.SAVE.autoSaveChapter(num, '챕터 ' + num + ' 자동저장');
+      if (KAEL.UI && KAEL.UI.syncSaveUI) KAEL.UI.syncSaveUI();
+    }
+
     if (!G.player || o.freshRun) {
       G.player = makePlayer();
       if (o.freshRun) {
-        G.alignment = 0; G.silver = 20; G.atkBonus = 1.0;
+        G.alignment = 0; G.silver = 20;
+        G.atkBonus = (KAEL.DATA_SKILLS && KAEL.DATA_SKILLS.BUILD && KAEL.DATA_SKILLS.BUILD.getRunAtkMult)
+          ? KAEL.DATA_SKILLS.BUILD.getRunAtkMult() : 1.0;
         G.combo = 0; G.maxCombo = 0; G.comboTimer = 0;
         G.parries = 0; G.guardBreaks = 0; G.dmgTaken = 0; G.kills = 0;
         G.scars = 0; G.scarLogs = [];
@@ -953,10 +1163,48 @@
       else if (num === 4 && sdb.stages[4]) introDlg = sdb.stages[4].corbin_intro;
     }
 
-    if (introDlg && KAEL.UI && KAEL.UI.startDialogue) {
-      KAEL.UI.startDialogue(introDlg, function () { spawnStageWave(1); });
+    const beginStageFlow = function () {
+      if (introDlg && KAEL.UI && KAEL.UI.startDialogue) {
+        KAEL.UI.startDialogue(introDlg, function () { spawnStageWave(1); });
+      } else {
+        spawnStageWave(1);
+      }
+    };
+
+    if (!o.skipTransition) {
+      G.mode = 'transition';
+      G.chapterTransition = {
+        timer: 2.05,
+        maxTime: 2.05,
+        roman: sCfg.chapterRoman || ('CHAPTER ' + num),
+        title: sCfg.title,
+        subtitle: sCfg.subtitle || '',
+        weatherLabel: sCfg.weatherLabel || '',
+        onDone: beginStageFlow
+      };
+      KAEL.AUDIO.chronicle();
+      KAEL.INPUT.Input.clearBuffer();
     } else {
-      spawnStageWave(1);
+      G.chapterTransition = null;
+      beginStageFlow();
+    }
+  }
+
+  function stepChapterTransition(rawDt) {
+    G.time += rawDt;
+    const ct = G.chapterTransition;
+    if (!ct) { G.mode = 'play'; return; }
+    ct.timer -= rawDt;
+    const elapsed = ct.maxTime - ct.timer;
+    const Input = KAEL.INPUT.Input;
+    if (elapsed > 0.45 && (Input.consume('skillA') || Input.consume('attack') || Input.consume('pause'))) {
+      ct.timer = 0;
+    }
+    if (ct.timer <= 0) {
+      const done = ct.onDone;
+      G.chapterTransition = null;
+      Input.clearBuffer();
+      if (done) done();
     }
   }
 
@@ -964,32 +1212,50 @@
     enterStage(1, { freshRun: false });
   }
 
-  function startGame(training, stageNum) {
+  function startGame(training, stageNum, opts) {
+    const o = opts || {};
     G.training = !!training;
     document.body.classList.toggle('training-on', G.training);
     document.body.classList.remove('dialogue-on');
     G.zone = 0; G.camX = 0; G.camZoom = 1; G.camZoomTarget = 1; G.camLook = 0;
     G.hitstop = 0; G.slowMoTimer = 0; G.impactFlash = 0; G.impactInvert = 0; G.arenaDim = 0;
     G.speedlinesTimer = 0; G.eclipseAlpha = 0; G.shake = 0;
-    G.alignment = 0; G.silver = 20; G.atkBonus = 1.0;
+    G.alignment = 0; G.silver = 20;
+    G.atkBonus = (KAEL.DATA_SKILLS && KAEL.DATA_SKILLS.BUILD && KAEL.DATA_SKILLS.BUILD.getRunAtkMult)
+      ? KAEL.DATA_SKILLS.BUILD.getRunAtkMult() : 1.0;
     G.combo = 0; G.maxCombo = 0; G.comboTimer = 0;
     G.parries = 0; G.guardBreaks = 0; G.dmgTaken = 0; G.kills = 0;
     G.ringIdx = 0; G.cutinTimer = 0; G.scars = 0; G.scarLogs = [];
     G.stageClearing = false;
+    G.chapterTransition = null;
     G.player = makePlayer();
     resetWorldArrays();
     if (KAEL.UI) KAEL.UI.closeAllOverlays();
 
     if (G.training) {
       const tCfg = KAEL.DATA_STAGE1.TRAINING_CONFIG;
+      G.bgKey = 'arben'; G.weather = 'rain';
       G.worldW = tCfg.worldW; G.lockMinX = tCfg.lockMinX; G.lockMaxX = tCfg.lockMaxX;
-      G.zoneTitle = tCfg.title; G.zoneBannerTimer = 3.0;
+      G.zoneTitle = o.comboDojo ? '콤보 수련장 · 추천 연계 트라이얼' : tCfg.title;
+      G.zoneBannerTimer = 2.6;
       G.player.x = tCfg.playerX; G.player.y = tCfg.playerY; G.player.awake = 100;
-      spawnTrainingDummies();
+      G.comboTrial.active = !!o.comboDojo;
+      G.comboTrial.idx = 0;
+      G.comboTrial.step = 0;
+      G.comboTrial.clears = 0;
+      G.comboTrial.clearBanner = 0;
+      G.comboTrial.stepTimer = 0;
+      if (o.comboDojo) {
+        initComboTrial(0);
+      } else {
+        spawnTrainingDummies();
+        if (KAEL.UI && KAEL.UI.syncTrainingButtons) KAEL.UI.syncTrainingButtons();
+      }
       G.mode = 'play';
-      if (KAEL.UI) KAEL.UI.toast('연습장 시작 · 우상단에서 허수아비(공격중지) ON/OFF 및 5대 보스 소환 가능');
+      if (KAEL.UI) KAEL.UI.toast(o.comboDojo ? '콤보 수련장 입장 · 상단 순서대로 입력해 콤보를 완성하세요!' : '자유 연습장 시작 · 우상단에서 콤보 수련, 허수아비, 5대 보스, 배경 전환 가능');
       return;
     }
+    G.comboTrial.active = false;
 
     if (stageNum && stageNum >= 1 && stageNum <= 4) {
       enterStage(stageNum, { freshRun: true });
@@ -1001,19 +1267,74 @@
     });
   }
 
-  // --- Enemy AI, World Dynamics & Zone 1 Progression ---
+  // Boss-Only Forced Wakeup / Combo Breaker Burst (Invuln Escape + Super-Armor Counter Stance)
+  function triggerBossForcedWakeup(e) {
+    const p = G.player;
+    e.state = 'wakeup';
+    e.stateTimer = 0.42;
+    e.stateTotal = 0.42;
+    e.z = 0; e.vz = 0; e.vx = 0; e.vy = 0;
+    e.wallBounceArmed = false;
+    e.forcedWakePending = false;
+    e.juggleHits = 0;
+    e.comboHits = 0;
+    e.comboDmg = 0;
+    e.invuln = 0.78;
+    e.wakeupArmor = 2.6;
+    e.wakeupArmorMax = 2.6;
+    e.shieldBroken = 0;
+    e.atkCooldown = 0.28;
+    e.flash = 0.26;
+    KAEL.AUDIO.slam();
+    KAEL.AUDIO.guardBreak();
+    G.shake = Math.max(G.shake, 11);
+    G.slowMoTimer = Math.max(G.slowMoTimer, 0.15);
+    G.impactFlash = Math.max(G.impactFlash, 0.05);
+    G.impactColor = 0xffd878; G.impactAlpha = 0.16;
+    spawnShockDistort(e.x, e.y, 72, 'awakening');
+    spawnCombatLight(e.x, e.y, 72, 'explosion');
+    spawnStoneDebris(e.x, e.y, 12, { sizeMult: 1.15, speedMult: 1.2 });
+    spawnVfxAnim('explode', e.x, e.y, 0, { frames: [0, 1, 2, 3], size: 235, dur: 0.38, anchorY: 0.82, alpha: 0.72, facing: e.facing });
+    spawnDirectionalSparks(e.x, e.y, 72, 1, '#ffd978', 10, 340);
+    spawnDirectionalSparks(e.x, e.y, 72, -1, '#ffd978', 10, 340);
+    addFloat(e.x, e.y, 168, '강제 기상! 무적 · 반격 태세', '#ffe388', true, 'callout');
+    // Non-lethal radial pushback so player must reset neutral / evade / parry
+    if (p && p.state !== 'awakening') {
+      const dx = p.x - e.x;
+      const dy = p.y - e.y;
+      if (Math.abs(dx) < 185 && Math.abs(dy) < 76) {
+        const pushDir = dx >= 0 ? 1 : -1;
+        p.vx = pushDir * 330;
+        if (p.state === 'atk' || p.state === 'heavy') { p.pendingHit = null; }
+      }
+    }
+  }
+
+  // --- Enemy AI, World Dynamics & Multi-Boss Coordination ---
   function updateEnemies(dt) {
     const p = G.player;
+    const liveBosses = G.enemies.filter((en) => en.isBoss && en.state !== 'dead');
+    const multiBoss = liveBosses.length >= 2;
+    if ((G.bossAtkGapTimer || 0) > 0) G.bossAtkGapTimer = Math.max(0, G.bossAtkGapTimer - dt);
+
     for (let i = G.enemies.length - 1; i >= 0; i--) {
       const e = G.enemies[i];
       e.animT += dt;
       e.flash = Math.max(0, e.flash - dt);
       e.hitShake = Math.max(0, e.hitShake - dt);
       if (e.shieldBroken > 0) e.shieldBroken = Math.max(0, e.shieldBroken - dt);
+      if (e.invuln > 0) e.invuln = Math.max(0, e.invuln - dt);
+      if (e.wakeupArmor > 0) e.wakeupArmor = Math.max(0, e.wakeupArmor - dt);
+      if (e.saFloatCd > 0) e.saFloatCd = Math.max(0, e.saFloatCd - dt);
+      if (e.invFloatCd > 0) e.invFloatCd = Math.max(0, e.invFloatCd - dt);
       if (e.tackleCd > 0) e.tackleCd = Math.max(0, e.tackleCd - dt);
       if (e.fissureTimer > 0) {
         e.fissureTimer = Math.max(0, e.fissureTimer - dt);
         if (e.fissureTimer <= 0) e.fissure = 0;
+      }
+      if (e.isBoss && (e.comboCalmTimer || 0) > 0 && (e.state === 'idle' || e.state === 'move' || e.state === 'windup' || e.state === 'atk')) {
+        e.comboCalmTimer -= dt;
+        if (e.comboCalmTimer <= 0) { e.comboHits = 0; e.comboDmg = 0; e.juggleHits = 0; }
       }
 
       if (e.poisonTimer > 0 && e.state !== 'dead') {
@@ -1026,22 +1347,37 @@
       }
 
       if (e.z > 0 || e.vz !== 0) {
-        e.z += e.vz * dt; e.vz -= GRAVITY * 0.88 * dt;
+        // Boss-Only Juggle Gravity Scaling (Progressively heavier after repeated air hits!)
+        const jHits = e.isBoss ? (e.juggleHits || 0) : 0;
+        const bossGrav = e.isBoss ? Math.min(4.8, 1.0 + jHits * 0.42 + (jHits >= 5 ? (jHits - 4) * 0.55 : 0)) : 1.0;
+        e.z += e.vz * dt; e.vz -= GRAVITY * 0.88 * bossGrav * dt;
         e.x += e.vx * dt; e.vx *= Math.pow(0.22, dt);
         if (e.z <= 0) {
           e.z = 0;
-          if (Math.abs(e.vz) > 360 && e.state !== 'dead') {
-            e.vz = 195;
+          if (Math.abs(e.vz) > 360 && e.state !== 'dead' && (!e.isBoss || jHits < 4)) {
+            e.vz = e.isBoss ? 140 : 195;
             spawnShockwave(e.x, e.y, 4, 46, '#c7b8a0', true);
             spawnSmokePuff(e.x, e.y, 4, 4, '#c7bdb0', 14, 70, 34, 0);
           } else {
             e.vz = 0;
-            if (e.state === 'air') { e.state = 'down'; e.stateTimer = 0.52; }
+            if (e.state === 'air') {
+              if (e.isBoss && !(G.training && G.trainDummyStop) && (e.forcedWakePending || jHits >= 4)) {
+                triggerBossForcedWakeup(e);
+              } else {
+                e.state = 'down'; e.stateTimer = e.isBoss ? 0.32 : 0.52;
+              }
+            }
           }
         }
       }
 
       if (e.state === 'dead') { e.stateTimer -= dt; if (e.stateTimer <= 0) G.enemies.splice(i, 1); continue; }
+      if (e.state === 'wakeup') {
+        e.stateTimer -= dt;
+        e.facing = p.x >= e.x ? 1 : -1;
+        if (e.stateTimer <= 0) { e.state = 'idle'; }
+        continue;
+      }
       if (e.state === 'hurt' || e.state === 'down') {
         e.x += e.vx * dt; e.vx *= Math.pow(0.012, dt); e.stateTimer -= dt;
         if (e.wallBounceArmed && Math.abs(e.vx) > 95 && (e.x <= G.lockMinX + 46 || e.x >= G.lockMaxX - 46)) {
@@ -1049,14 +1385,23 @@
           const bDir = hitR ? -1 : 1;
           e.wallBounceArmed = false;
           e.x = hitR ? G.lockMaxX - 48 : G.lockMinX + 48;
-          e.vx = bDir * 245; e.vz = 420; e.z = Math.max(e.z, 6); e.state = 'air';
+          e.vx = bDir * 245; e.vz = e.isBoss ? 290 : 420; e.z = Math.max(e.z, 6); e.state = 'air';
           KAEL.AUDIO.slam(); G.shake = Math.max(G.shake, 9);
           spawnShockDistort(e.x, e.y, 82, 'heavy');
           spawnImpactBurst(e.x, e.y, 82, '#ffe075', 46);
           spawnStoneDebris(e.x, e.y, 7);
           addFloat(e.x, e.y, 136, '벽면 충격', '#f0d478', true, 'callout');
         }
-        if (e.stateTimer <= 0 && e.z <= 0) { e.state = 'idle'; e.wallBounceArmed = false; }
+        if (e.stateTimer <= 0 && e.z <= 0) {
+          const wasDown = (e.state === 'down');
+          e.wallBounceArmed = false;
+          e.juggleHits = 0;
+          if (e.isBoss && wasDown && !(G.training && G.trainDummyStop)) {
+            triggerBossForcedWakeup(e);
+          } else {
+            e.state = 'idle';
+          }
+        }
         e.x = Math.max(G.lockMinX + 40, Math.min(G.lockMaxX - 40, e.x));
         continue;
       }
@@ -1095,7 +1440,10 @@
         if (e.type === 'rohan') { e.hasShield = false; e.shieldBroken = 0; }
         KAEL.AUDIO.slam();
         G.shake = Math.max(G.shake, 10);
-        spawnShockwave(e.x, e.y, 16, 150, '#ff9848', true);
+        spawnShockDistort(e.x, e.y, 72, 'awakening');
+        spawnCombatLight(e.x, e.y, 80, 'explosion');
+        spawnStoneDebris(e.x, e.y, 12, { sizeMult: 1.15 });
+        spawnVfxAnim('explode', e.x, e.y, 0, { frames: [0, 1, 2, 3], size: 260, dur: 0.44, anchorY: 0.82, alpha: 0.78, facing: e.facing });
         addFloat(e.x, e.y, 165, e.phase2Title || '2페이즈 각성', '#ffb866', true, 'callout');
         if (e.type === 'markus' && KAEL.DATA_STORY && KAEL.DATA_STORY.STORY_DB.stages[2]) {
           queueBanter(KAEL.DATA_STORY.STORY_DB.stages[2].bossDialogues.markus_phase2, 4.0);
@@ -1125,24 +1473,37 @@
             } else {
               KAEL.AUDIO.swing(1.12, e.atkVariant === 3);
               e.vx = e.facing * (e.atkVariant === 3 ? 420 : 320);
-              addCrescentSlash(e.x + e.facing * 46, e.y, 92, e.facing, 88, -1.2, 1.2, '#ff8e66', 24, 0.20);
+              addCrescentSlash(e.x + e.facing * 72, e.y, 106, e.facing, 105, -0.7, 0.7, null, 24, 0.18, {
+                exactPos: true, sheetKey: 'slash_arben', frames: [0, 1, 3], rot: -0.15, squashY: 0.62, alphaScale: 1.15
+              });
             }
           } else if (e.type === 'rohan') {
             KAEL.AUDIO.swing(0.76, true);
             e.vx = e.facing * (e.atkVariant === 0 ? 310 : (e.atkVariant >= 3 ? 280 : 210));
-            const rRad = e.atkVariant >= 3 ? 118 : 92;
-            addCrescentSlash(e.x + e.facing * 52, e.y, 98, e.facing, rRad, -1.35, 1.25, e.atkVariant >= 3 ? '#ff944d' : '#ffba66', 26, 0.22);
-            if (e.atkVariant >= 2) { spawnShockwave(e.x + e.facing * 68, e.y, 8, 120, '#f0a650', true); }
+            const rRad = e.atkVariant >= 3 ? 132 : 106;
+            addCrescentSlash(e.x + e.facing * 88, e.y, 112, e.facing, rRad, 1.25, -1.25, null, 30, 0.22, {
+              exactPos: true, sheetKey: 'slash_iron', frames: [0, 1, 2, 3], rot: 0.22, squashY: 0.82, alphaScale: 1.08
+            });
+            if (e.atkVariant >= 2) {
+              spawnStoneDebris(e.x + e.facing * 84, e.y, 8);
+              spawnShockDistort(e.x + e.facing * 84, e.y, 28, 'heavy');
+            }
           } else if (e.type === 'markus') {
             KAEL.AUDIO.slam();
             if (e.atkVariant === 2) {
-              G.shake = Math.max(G.shake, 8);
-              spawnShockwave(e.x, e.y, 12, 160, '#ff8838', true);
-              spawnSmokePuff(e.x, e.y, 40, 8, '#e89050', 22, 120, 90, 0);
+              G.shake = Math.max(G.shake, 9);
+              spawnShockDistort(e.x, e.y, 24, 'explosion');
+              spawnCombatLight(e.x, e.y, 40, 'explosion');
+              spawnStoneDebris(e.x, e.y, 12);
+              spawnVfxAnim('explode', e.x, e.y, 0, { frames: [0, 1, 2, 3], size: 280, dur: 0.44, anchorY: 0.82, alpha: 0.82, facing: e.facing });
             } else {
               e.vx = e.facing * 230;
-              spawnStoneDebris(e.x + e.facing * 72, e.y, 7);
-              spawnShockwave(e.x + e.facing * 72, e.y, 8, 130, '#ff9848', true);
+              const hitX = e.x + e.facing * 86;
+              addCrescentSlash(hitX, e.y, 102, e.facing, 126, 1.35, -1.35, null, 30, 0.22, {
+                exactPos: true, sheetKey: 'slash_iron', frames: [0, 1, 2, 3], rot: 0.25, squashY: 0.84, alphaScale: 1.05
+              });
+              spawnStoneDebris(hitX, e.y, 9);
+              spawnVfxAnim('explode', hitX, e.y, 0, { frames: [0, 2, 3], size: 215, dur: 0.34, anchorY: 0.82, alpha: 0.78, facing: e.facing });
             }
           } else if (e.type === 'darius') {
             if (e.atkVariant === 0) {
@@ -1155,21 +1516,29 @@
             } else {
               KAEL.AUDIO.swing(1.22, false);
               e.vx = e.facing * 360;
-              addCrescentSlash(e.x + e.facing * 44, e.y, 90, e.facing, 86, -1.25, 1.25, '#c278ff', 24, 0.20);
+              addCrescentSlash(e.x + e.facing * 72, e.y, 100, e.facing, 102, -0.75, 0.75, null, 24, 0.18, {
+                exactPos: true, sheetKey: 'slash_forest', frames: [0, 1, 3], rot: -0.18, squashY: 0.65, alphaScale: 1.18
+              });
             }
           } else if (e.type === 'corbin') {
             if (e.atkVariant === 0) {
               KAEL.AUDIO.crossbow();
+              spawnCombatLight(e.x + e.facing * 52, e.y, 98, 'slashHeavy');
+              spawnDirectionalSparks(e.x + e.facing * 52, e.y, 98, e.facing, '#ffd884', 8, 320);
               G.projectiles.push({ owner: 'enemy', kind: 'bolt', x: e.x + e.facing * 46, y: e.y, z: 98, vx: e.facing * 640, dmg: e.dmg, life: 2.0 });
             } else {
               KAEL.AUDIO.swing(0.92, true);
               e.vx = e.facing * 290;
-              addCrescentSlash(e.x + e.facing * 48, e.y, 96, e.facing, 96, -1.25, 1.2, '#78c4ff', 25, 0.20);
+              addCrescentSlash(e.x + e.facing * 82, e.y, 108, e.facing, 118, -0.95, 0.95, null, 26, 0.20, {
+                exactPos: true, sheetKey: 'slash_forest', frames: [0, 1, 2, 3], rot: 0.12, squashY: 0.72, alphaScale: 1.12
+              });
             }
           } else {
             KAEL.AUDIO.swing(0.84, e.type === 'trapper');
             e.vx = e.facing * (e.type === 'trapper' ? 230 : 190);
-            addCrescentSlash(e.x + e.facing * 36, e.y, 92, e.facing, 74, -1.2, 1.1, '#ff785a', 22, 0.18);
+            addCrescentSlash(e.x + e.facing * 58, e.y, 98, e.facing, 86, -0.8, 0.8, null, 22, 0.16, {
+              exactPos: true, sheetKey: 'slash_arben', frames: [0, 3], rot: 0.1, squashY: 0.65, alphaScale: 0.95
+            });
           }
         }
         continue;
@@ -1199,11 +1568,20 @@
 
       e.facing = dx >= 0 ? 1 : -1;
       const isRanged = (e.type === 'crossbow' || e.type === 'silas' || e.type === 'darius' || e.type === 'corbin');
+      const bossSlotIdx = e.isBoss ? liveBosses.indexOf(e) : -1;
+      const isFlankBoss = multiBoss && bossSlotIdx > 0;
       const effRange = isRanged ? Math.min(e.atkRange, G.vw * 0.78) : e.atkRange;
-      const desired = e.type === 'crossbow' ? Math.min(340, G.vw * 0.54) : (e.isBoss && isRanged ? 220 : (e.atkRange - 18));
+      const desired = e.type === 'crossbow'
+        ? Math.min(340, G.vw * 0.54)
+        : (isFlankBoss ? (isRanged ? 300 : 185) : (e.isBoss && isRanged ? 220 : (e.atkRange - 18)));
       const attackers = G.enemies.filter((en) => en.state !== 'dead' && (en.state === 'windup' || en.state === 'atk')).length;
+      const bossAttackers = liveBosses.filter((en) => en.state === 'windup' || en.state === 'atk').length;
 
-      if ((attackers < 2 || e.isBoss) && e.atkCooldown <= 0 && absX <= effRange && absY < (e.isBoss ? 52 : 38)) {
+      // Multi-Boss Coordination: 1 Primary Attacker + staggered 0.70s rhythm for 2nd+ Boss (prevents unfair simultaneous overlap!)
+      const canBossAttack = !multiBoss || (bossAttackers === 0) || (bossAttackers === 1 && (G.bossAtkGapTimer || 0) <= 0 && isRanged);
+      const canStartAtk = e.isBoss ? canBossAttack : (attackers < 2);
+
+      if (canStartAtk && e.atkCooldown <= 0 && absX <= effRange && absY < (e.isBoss ? 54 : 38)) {
         if (e.type === 'silas') {
           e.atkVariant = absX > 185 ? 0 : ((e.phase || 1) >= 2 && Math.random() < 0.55 ? 3 : (Math.random() < 0.45 ? 1 : 2));
         } else if (e.type === 'rohan') {
@@ -1217,12 +1595,33 @@
         } else {
           e.atkVariant = 0;
         }
-        e.state = 'windup'; e.stateTimer = e.atkWindup * ((e.phase || 1) >= 2 ? 0.84 : 1.0);
+        e.state = 'windup';
+        e.stateTimer = e.atkWindup * ((e.phase || 1) >= 2 ? 0.84 : 1.0);
+        if (e.isBoss && multiBoss) {
+          G.bossAtkGapTimer = 0.70;
+          if (isFlankBoss) e.atkCooldown = e.atkCd * 1.35;
+        }
         continue;
       }
-      if (absX > desired) e.x += Math.sign(dx) * e.spd * dt * slowMult;
-      else if (e.type === 'crossbow' && absX < 195) e.x -= Math.sign(dx) * e.spd * 0.85 * dt * slowMult;
-      if (absY > 14) e.y += Math.sign(dy) * e.spd * 0.64 * dt * slowMult;
+
+      // Flanking spread for 2nd+ Boss so two bosses surround instead of stacking on identical coordinates
+      let moveTargetX = p.x;
+      let moveTargetY = p.y;
+      if (isFlankBoss && liveBosses[0]) {
+        const leadSide = liveBosses[0].x >= p.x ? 1 : -1;
+        moveTargetX = p.x - leadSide * desired;
+        moveTargetY = p.y + (bossSlotIdx % 2 === 1 ? 48 : -48);
+      }
+      const mdx = moveTargetX - e.x;
+      const mdy = moveTargetY - e.y;
+      if (isFlankBoss) {
+        if (Math.abs(mdx) > 26) e.x += Math.sign(mdx) * e.spd * 0.92 * dt * slowMult;
+        if (Math.abs(mdy) > 16) e.y += Math.sign(mdy) * e.spd * 0.68 * dt * slowMult;
+      } else {
+        if (absX > desired) e.x += Math.sign(dx) * e.spd * dt * slowMult;
+        else if ((e.type === 'crossbow' || (e.isBoss && isRanged && absX < 130)) && absX < 195) e.x -= Math.sign(dx) * e.spd * 0.85 * dt * slowMult;
+        if (absY > 14) e.y += Math.sign(dy) * e.spd * 0.64 * dt * slowMult;
+      }
       e.state = 'move';
       e.x = Math.max(G.lockMinX + 40, Math.min(G.lockMaxX - 40, e.x));
       e.y = Math.max(Z_MIN, Math.min(Z_MAX, e.y));
@@ -1300,6 +1699,7 @@
         if (removePr) { G.projectiles.splice(i, 1); continue; }
         for (const e of G.enemies) {
           if (e.state === 'dead') continue;
+          if (e.isBoss && (e.invuln || 0) > 0) continue;
           if (pr.hitTimers) {
             if ((pr.hitTimers[e.id] || 0) > 0) { pr.hitTimers[e.id] -= dt; continue; }
           } else if (pr.hitIds && pr.hitIds.has(e.id)) continue;
@@ -1317,9 +1717,13 @@
               e.fissureTimer = 6.5;
               if (prevF < 3 && e.fissure === 3) addFloat(e.x, e.y, e.z + 144, '균열 3중첩', '#8ef5e4', false, 'status');
             }
-            e.vx = Math.sign(pr.vx) * (pr.kind === 'giantWheel' ? 18 : 95);
-            e.state = 'hurt'; e.stateTimer = 0.44;
-            addCombo(1); p.awake = Math.min(100, p.awake + 3.5);
+            const prBossArmor = e.isBoss && !(G.training && G.trainDummyStop) && e.shieldBroken <= 0
+              && ((e.wakeupArmor || 0) > 0 || e.state === 'windup' || e.state === 'atk' || e.superArmor);
+            if (!prBossArmor) {
+              e.vx = Math.sign(pr.vx) * (pr.kind === 'giantWheel' ? 18 : (e.isBoss ? 48 : 95));
+              e.state = 'hurt'; e.stateTimer = e.isBoss ? 0.24 : 0.44;
+            }
+            addCombo(1); addAwake(0.7);
             KAEL.AUDIO.hit(!!pr.pierce, false);
             spawnCombatLight(e.x, e.y, 76, 'slashLight');
             spawnImpactBurst(e.x, e.y, 76, pr.col || '#ffe375', pr.pierce ? 38 : 28);
@@ -1359,9 +1763,11 @@
         } else {
           const heal = 35;
           p.hp = Math.min(p.maxHp, p.hp + heal);
+          const awGain = Math.round(addAwake(18));
           KAEL.AUDIO.heal();
-          spawnShockwave(p.x, p.y, 10, 72, '#6ef5d8', true);
-          addFloat(pk.x, pk.y, 44, '+' + heal + ' HP 보급', '#6ef5d8', true, 'status');
+          spawnShockwave(p.x, p.y, 10, 82, '#7ef5d8', true);
+          spawnCombatLight(p.x, p.y, 55, 'parry');
+          addFloat(pk.x, pk.y, 48, '+' + heal + ' HP · 각성 +' + awGain + '%', '#88f5d8', true, 'callout');
         }
         G.pickups.splice(i, 1); continue;
       }
@@ -1414,8 +1820,17 @@
         setTimeout(function () {
           if (G.mode !== 'play' || !KAEL.UI) return;
           const finishStage = function () {
+            const reward = (KAEL.DATA_SKILLS && KAEL.DATA_SKILLS.BUILD && KAEL.DATA_SKILLS.BUILD.awardStageClear)
+              ? KAEL.DATA_SKILLS.BUILD.awardStageClear(G.stage)
+              : { bonusSp: 2, clearCount: 0 };
+            G.lastStageReward = reward;
+            if (KAEL.SAVE && KAEL.SAVE.autoSaveChapter) {
+              const nextSaveStage = G.stage >= 4 ? 1 : (G.stage + 1);
+              KAEL.SAVE.autoSaveChapter(nextSaveStage, G.stage >= 4 ? '회차 클리어 자동저장' : ('챕터 ' + nextSaveStage + ' 개방 자동저장'));
+            }
             if (G.stage >= 4 && KAEL.DATA_STORY && KAEL.DATA_STORY.resolveCanonicalEnding) {
               const endObj = KAEL.DATA_STORY.resolveCanonicalEnding(G.stageBranch, G.scars, G.silver, G.alignment, { fullCampaign: true });
+              if (KAEL.SAVE && KAEL.SAVE.recordEnding && endObj && endObj.code) KAEL.SAVE.recordEnding(endObj.code);
               KAEL.UI.playEndingSequence(endObj, function () {
                 KAEL.UI.showSettlement(true, endObj);
               });
@@ -1510,6 +1925,20 @@
       if (G.cutinTimer === 0 && G.player.state !== 'awakening') G.eclipseAlpha = 0;
     }
     KAEL.ACTIONS.updatePlayer(dt);
+    // Subtle natural awakening trickle during active combat (stops when no enemies alive)
+    if (!G.training && G.player && G.player.state !== 'awakening' && G.enemies.some((e) => e.state !== 'dead')) {
+      addAwake(0.40 * dt);
+    }
+    // Combo Trial Timer & Clear Banner tick
+    if (G.training && G.comboTrial && G.comboTrial.active) {
+      if (G.comboTrial.clearBanner > 0) {
+        G.comboTrial.clearBanner = Math.max(0, G.comboTrial.clearBanner - rawDt);
+        if (G.comboTrial.clearBanner === 0) G.comboTrial.step = 0;
+      } else if (G.comboTrial.step > 0 && G.comboTrial.stepTimer > 0) {
+        G.comboTrial.stepTimer -= dt;
+        if (G.comboTrial.stepTimer <= 0) G.comboTrial.step = 0;
+      }
+    }
     if (G.cutinTimer <= 0) {
       updateEnemies(dt);
       updateWorldDynamics(dt);
@@ -1522,6 +1951,7 @@
     state: G,
     Z_MIN, Z_MAX, GRAVITY,
     makePlayer, spawnEnemy, makeProp,
+    addAwake, initComboTrial, setComboTrialActive, recordComboEvent, stepChapterTransition,
     spawnTrainingDummies, startGame, enterZone1, enterStage, spawnStageWave,
     getFighterSpriteKey, getFighterBaseScale, getPropBounds, getFighterHurtbox,
     boxesOverlap3D, buildDirectionalHitbox,
